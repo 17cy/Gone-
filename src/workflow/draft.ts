@@ -63,15 +63,18 @@ export function previewText(item: Item): string {
       : "No market data.",
     `Condition: ${d.condition}. Category: ${d.category_suggestion}.`,
     specifics ? `Specifics: ${specifics}` : "",
-    "",
+    DIVIDER,
     d.description,
-    "",
+    DIVIDER,
     "Nothing is published until you tap Approve.",
   ]
     .filter((l) => l !== null)
     .join("\n")
     .slice(0, 4000);
 }
+
+/** Sets the eBay description apart from the listing details in the Telegram preview. */
+const DIVIDER = "\n──────────────\n";
 
 export async function sendPreview(item: Item) {
   const { ui, store } = deps;
