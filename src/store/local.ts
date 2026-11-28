@@ -26,10 +26,26 @@ export class LocalStore implements Store {
       : { users: [], items: [], events: [], priceCache: {} };
   }
 
+  /**
+   * Atomic write via rename. OneDrive/antivirus can briefly lock the file on Windows (EPERM/EBUSY),
+   * so retry a few times, then fall back to a direct write.
+   */
   private save() {
+    const json = JSON.stringify(this.data, null, 1);
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 1));
-    fs.renameSync(tmp, this.file);
+    fs.writeFileSync(tmp, json);
+    for (let i = 0; i < 5; i++) {
+      try {
+        fs.renameSync(tmp, this.file);
+        return;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (i + 1));
+      }
+    }
+    fs.writeFileSync(this.file, json);
+    fs.rmSync(tmp, { force: true });
   }
 
   async getOrCreateUser(telegramId: number): Promise<User> {
