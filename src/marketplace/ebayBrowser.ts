@@ -131,6 +131,11 @@ export class EbayBrowserClient implements MarketplaceClient {
       let conditionChosen = false;
       for (let i = 0; i < 4 && !(await this.find(page, S.listingForm, 1500)); i++) {
         await this.assertLoggedIn(page, shot);
+        // The category dialog first: it covers the page, so links behind it can't be clicked.
+        if (await this.pickCategory(page, draft)) {
+          await shot(`category-${i}`);
+          continue;
+        }
         const noMatch = await this.find(page, S.continueWithoutMatch, 1500);
         if (noMatch) {
           await noMatch.click();
@@ -264,6 +269,37 @@ export class EbayBrowserClient implements MarketplaceClient {
       }
     }
     return false;
+  }
+
+  /**
+   * eBay's "Category" dialog (shown when the title is ambiguous). Picks the suggested category
+   * closest to the draft's category and title, avoiding "Accessories"/"Parts"/"Other" unless
+   * the item is one, then presses Done. Returns false if the dialog isn't open.
+   */
+  private async pickCategory(page: Page, draft: PublishInput["draft"]): Promise<boolean> {
+    const dialog = page.getByRole("dialog").filter({ hasText: /suggested/i }).filter({ hasText: /categor/i }).first();
+    // The dialog can take a moment to open after the search.
+    if (!(await dialog.waitFor({ state: "visible", timeout: 2500 }).then(() => true).catch(() => false))) return false;
+    const cards = dialog.locator(".category-picker__suggested-section button");
+    const rows = (await cards.count().catch(() => 0)) ? cards : dialog.getByText(/ > /);
+    const texts = (await rows.allTextContents().catch(() => [])).map((t) => t.trim());
+    if (!texts.length) return false;
+    const want = `${draft.category_suggestion} ${draft.title}`.toLowerCase();
+    const wantWords = new Set(want.split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+    const score = (t: string) => {
+      const ws = t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+      let s = ws.filter((w) => wantWords.has(w) || [...wantWords].some((x) => x.startsWith(w) || w.startsWith(x))).length;
+      for (const bad of ["accessor", "part", "other", "spare", "case", "cover"]) if (t.toLowerCase().includes(bad) && !want.includes(bad)) s -= 5;
+      return s;
+    };
+    const best = texts.map((t, i) => ({ t, i, s: score(t) })).sort((a, b) => b.s - a.s || a.i - b.i)[0];
+    console.log(`[ebay] category dialog: picked "${best.t}" from ${texts.length} suggestion(s)`);
+    await rows.nth(best.i).click();
+    await pause();
+    await dialog.getByRole("button", { name: /^done$/i }).first().click({ timeout: 5000 }).catch(() => {});
+    await page.waitForLoadState("domcontentloaded");
+    await pause(400, 700);
+    return true;
   }
 
   /**
