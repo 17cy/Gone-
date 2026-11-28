@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
 import { config } from "../config.js";
-import { CONDITION_LABELS, S, SIGNIN_URL, SUPPORTED_CATEGORY, URLS, type Candidate } from "./selectors.js";
+import { forgetCategory, recallCategory, rememberCategory } from "./categoryMemory.js";
+import { CONDITION_IDS, CONDITION_LABELS, S, SIGNIN_URL, SUPPORTED_CATEGORY, URLS, type Candidate } from "./selectors.js";
 import {
   LoggedOutError,
   MarketplaceError,
@@ -14,12 +15,13 @@ import {
   type ReviseResult,
 } from "./types.js";
 
-const pause = (min = 120, max = 350) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+const pause = (min = 80, max = 200) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
 
 /**
  * Real eBay via Playwright over CDP, attached to a Chrome you started (`pnpm chrome`) and logged
  * into yourself. No login automation, no stealth plugins. One tab, one action at a time,
- * short fixed waits, a screenshot per step in ./debug. DRY_RUN stops before the final button.
+ * short waits, screenshots of the final check and errors in ./debug (every step with
+ * EBAY_STEP_SCREENSHOTS=true). DRY_RUN stops before the final button.
  */
 export class EbayBrowserClient implements MarketplaceClient {
   readonly name = "ebay-browser";
@@ -34,9 +36,13 @@ export class EbayBrowserClient implements MarketplaceClient {
     let n = 0;
     let page: Page | null = null;
     const FULL = /^(review|error|confirmation|logged-out|missing-|revise)/;
+    // Only the screenshots that matter (final check, errors, sign-out) unless step-by-step ones
+    // are asked for: each one costs 100-300 ms.
+    const everyStep = process.env.EBAY_STEP_SCREENSHOTS === "true";
     const shot = async (name: string) => {
       const file = path.join(dir, `${String(++n).padStart(2, "0")}-${name}.png`);
       const fullPage = FULL.test(name);
+      if (!fullPage && !everyStep) return file;
       await page?.screenshot({ path: file, fullPage }).catch(() => page?.screenshot({ path: file }).catch(() => {}));
       return file;
     };
@@ -69,7 +75,7 @@ export class EbayBrowserClient implements MarketplaceClient {
         const loc = c(page).first();
         if (await loc.isVisible().catch(() => false)) return loc;
       }
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(150);
     } while (Date.now() < deadline);
     return null;
   }
@@ -105,7 +111,9 @@ export class EbayBrowserClient implements MarketplaceClient {
   private async assertLoggedIn(page: Page, shot: (n: string) => Promise<string>) {
     const host = new URL(page.url()).hostname;
     const onEbay = host === `www.${config.EBAY_SITE}` || host.endsWith(`.${config.EBAY_SITE}`) || host === config.EBAY_SITE;
-    if (!onEbay || SIGNIN_URL.test(page.url()) || (await this.find(page, S.signInMarker, 1200))) {
+    // One quick look, no waiting: a sign-out shows in the address first, and the sign-in box is
+    // checked once on the page as it is (waiting for it cost ~1.2 s per page when signed in).
+    if (!onEbay || SIGNIN_URL.test(page.url()) || (await this.find(page, S.signInMarker, 0))) {
       throw new LoggedOutError(await shot("logged-out"));
     }
   }
@@ -127,62 +135,86 @@ export class EbayBrowserClient implements MarketplaceClient {
 
     return this.withPage("publish", async (page, shot) => {
       const site = config.EBAY_SITE;
-
-      // 1. Start "Sell an item"
-      await page.goto(URLS.start(site), { waitUntil: "domcontentloaded" });
-      await pause();
-      await this.assertLoggedIn(page, shot);
-      await shot("start");
-
-      // 2. Search for the product/category
-      const search = await this.need(page, S.prelistSearch, "the 'what are you selling' box", shot);
-      await this.type(search, draft.title.slice(0, 70));
-      const submit = await this.find(page, S.prelistSearchSubmit, 2000);
-      if (submit) await submit.click();
-      else await search.press("Enter");
-      await page.waitForLoadState("domcontentloaded");
-      await pause(400, 700);
-      await this.assertLoggedIn(page, shot);
-      await shot("search");
-
-      // 3. Skip catalogue match / pick suggested category / pick condition, until the form opens
-      // One check for everything that can be on screen, a few times a second, instead of waiting
-      // for each possibility in turn (that cost up to ~8 s per page).
       let conditionChosen = false;
-      for (let i = 0; i < 6; i++) {
+
+      // 1. A kind of item listed before: open the form straight in its category (no search,
+      //    no category/condition pages). Falls back to the search below if eBay doesn't show it.
+      const known = recallCategory(site, draft.category_suggestion);
+      let direct = false;
+      if (known) {
+        await page.goto(URLS.addItem(site, known.id, draft.title.slice(0, 80), CONDITION_IDS[draft.condition]), { waitUntil: "domcontentloaded" });
         await this.assertLoggedIn(page, shot);
-        const t0 = Date.now();
-        const state = await this.prelistState(page, draft.condition);
-        console.log(`[ebay] page ${i}: ${state ?? "unknown"} (seen after ${Date.now() - t0} ms)`);
-        if (state === "form" || state === null) break; // null: the form check below reports it
-        // The category dialog first: it covers the page, so links behind it can't be clicked.
-        if (state === "category" && (await this.pickCategory(page, draft, 500))) {
-          await shot(`category-${i}`);
-          continue;
-        }
-        if (state === "nomatch") {
-          const noMatch = await this.find(page, S.continueWithoutMatch, 0);
-          if (noMatch) {
-            await noMatch.click();
-            await pause();
-            await shot(`no-match-${i}`);
+        direct = Boolean(await this.find(page, S.listingForm, 8000));
+        if (direct) conditionChosen = await this.formConditionMatches(page, draft.condition);
+        console.log(
+          `[ebay] straight to the form in "${known.name}": ${direct ? `ok, condition ${conditionChosen ? "set" : "to pick on the form"}` : "not shown, using the search"}`,
+        );
+        if (!direct) forgetCategory(site, draft.category_suggestion);
+      }
+
+      if (!direct) {
+        // 1b. Start "Sell an item"
+        await page.goto(URLS.start(site), { waitUntil: "domcontentloaded" });
+        await pause();
+        await this.assertLoggedIn(page, shot);
+        await shot("start");
+
+        // 2. Search for the product/category
+        const search = await this.need(page, S.prelistSearch, "the 'what are you selling' box", shot);
+        await this.type(search, draft.title.slice(0, 70));
+        const submit = await this.find(page, S.prelistSearchSubmit, 2000);
+        if (submit) await submit.click();
+        else await search.press("Enter");
+        await page.waitForLoadState("domcontentloaded");
+        await pause(250, 400);
+        await this.assertLoggedIn(page, shot);
+        await shot("search");
+
+        // 3. Skip catalogue match / pick suggested category / pick condition, until the form opens.
+        // One check for everything that can be on screen, a few times a second, instead of waiting
+        // for each possibility in turn (that cost up to ~8 s per page).
+        for (let i = 0; i < 6; i++) {
+          await this.assertLoggedIn(page, shot);
+          const t0 = Date.now();
+          const state = await this.prelistState(page, draft.condition);
+          console.log(`[ebay] page ${i}: ${state ?? "unknown"} (seen after ${Date.now() - t0} ms)`);
+          if (state === "form" || state === null) break; // null: the form check below reports it
+          // The category dialog first: it covers the page, so links behind it can't be clicked.
+          if (state === "category" && (await this.pickCategory(page, draft, 500))) {
+            await shot(`category-${i}`);
             continue;
           }
+          if (state === "nomatch") {
+            const noMatch = await this.find(page, S.continueWithoutMatch, 0);
+            if (noMatch) {
+              await noMatch.click();
+              await pause();
+              await shot(`no-match-${i}`);
+              continue;
+            }
+          }
+          if (state === "condition") conditionChosen ||= await this.pickCondition(page, draft.condition, 0);
+          else {
+            const cat = await this.find(page, S.firstCategorySuggestion, 0);
+            if (cat) await cat.check().catch(() => cat.click());
+          }
+          await pause();
+          const cont = await this.find(page, S.continueButton, 2000);
+          if (cont) await cont.click();
+          await page.waitForLoadState("domcontentloaded");
+          await pause(250, 400);
+          await shot(`prelist-${i}`);
         }
-        if (state === "condition") conditionChosen ||= await this.pickCondition(page, draft.condition, 0);
-        else {
-          const cat = await this.find(page, S.firstCategorySuggestion, 0);
-          if (cat) await cat.check().catch(() => cat.click());
+        await this.assertLoggedIn(page, shot);
+        await this.need(page, S.listingForm, "the listing form", shot, 15_000);
+
+        // Remember this kind of item's category for next time.
+        const cat = await this.formCategory(page);
+        if (cat) {
+          rememberCategory(site, draft.category_suggestion, cat);
+          console.log(`[ebay] remembered category "${cat.name}" (${cat.id}) for "${draft.category_suggestion}"`);
         }
-        await pause();
-        const cont = await this.find(page, S.continueButton, 2000);
-        if (cont) await cont.click();
-        await page.waitForLoadState("domcontentloaded");
-        await pause(400, 700);
-        await shot(`prelist-${i}`);
       }
-      await this.assertLoggedIn(page, shot);
-      await this.need(page, S.listingForm, "the listing form", shot, 15_000);
       await shot("form");
 
       // 4. Photos
@@ -198,7 +230,7 @@ export class EbayBrowserClient implements MarketplaceClient {
       const selectAll = await this.find(page, S.specificsSelectAll, 1500);
       if (selectAll) {
         await selectAll.click().catch(() => {});
-        await pause(500, 800);
+        await pause(300, 450);
       }
       // Then best effort on plain text fields only; a field we can't handle never stops the run.
       for (const spec of draft.item_specifics.slice(0, 12)) {
@@ -257,8 +289,9 @@ export class EbayBrowserClient implements MarketplaceClient {
       await shot("price");
 
       // 11. Postage: left on the account's default postage policy (set it once in eBay).
-      const sinceUpload = Date.now() - uploadStarted;
-      if (sinceUpload < 4000) await page.waitForTimeout(4000 - sinceUpload);
+      const photos = Math.min(input.photoPaths.length, 12);
+      const uploaded = await this.waitForPhotos(page, photos, uploadStarted);
+      console.log(`[ebay] photos: ${uploaded ? `${photos} uploaded` : "upload not confirmed"} after ${Date.now() - uploadStarted} ms`);
       await this.checkDescription(page, draft.description, shot);
       const review = await shot("review");
 
@@ -322,6 +355,56 @@ export class EbayBrowserClient implements MarketplaceClient {
     return null;
   }
 
+  /**
+   * Waits until eBay's photo counter shows all photos ("3/25") with no upload still in progress,
+   * instead of a fixed 4 s. At least 1.5 s after the upload started, at most 20 s.
+   */
+  private async waitForPhotos(page: Page, count: number, started: number): Promise<boolean> {
+    const deadline = started + 20_000;
+    while (Date.now() < deadline) {
+      const done =
+        Date.now() - started >= 1500 &&
+        (await page
+          .evaluate((n) => {
+            const counted = new RegExp(`(^|\\s)${n}\\s*/\\s*2[45](\\s|$)`).test(document.body.innerText);
+            return counted && !document.querySelector("[role='progressbar']");
+          }, count)
+          .catch(() => false));
+      if (done) return true;
+      await page.waitForTimeout(200);
+    }
+    return false;
+  }
+
+  /**
+   * The category the open listing form is in: its id from the page source and its name from the
+   * "Item category" section ("Apple Laptops"). Null if either can't be read.
+   */
+  private async formCategory(page: Page): Promise<{ id: string; name: string } | null> {
+    return page
+      .evaluate(() => {
+        const id = document.documentElement.outerHTML.match(/categor(?:y|ies)Id["'=:\s]+["']?(\d{2,8})/i)?.[1];
+        const text = document.body.innerText;
+        const at = text.search(/ITEM CATEGORY/i);
+        const lines = at >= 0 ? text.slice(at, at + 400).split("\n").map((l) => l.trim()).filter(Boolean) : [];
+        const edit = lines.findIndex((l) => /^edit$/i.test(l));
+        const name = edit >= 0 ? lines[edit + 1] : undefined;
+        return id && name ? { id, name } : null;
+      })
+      .catch(() => null);
+  }
+
+  /** The form already shows the right condition (e.g. from the condition id in the URL). */
+  private async formConditionMatches(page: Page, condition: string): Promise<boolean> {
+    const shown = await page
+      .evaluate(() => {
+        const m = document.body.innerText.match(/Item condition\s*\n\s*([^\n]+)/i);
+        return m ? m[1].trim() : "";
+      })
+      .catch(() => "");
+    return Boolean(shown) && (CONDITION_LABELS[condition] ?? CONDITION_LABELS.good).some((re) => re.test(shown));
+  }
+
   private async pickCondition(page: Page, condition: string, timeout = 700): Promise<boolean> {
     for (const re of CONDITION_LABELS[condition] ?? CONDITION_LABELS.good) {
       const opt = await this.find(page, S.conditionOption(re), timeout);
@@ -361,7 +444,7 @@ export class EbayBrowserClient implements MarketplaceClient {
     await pause();
     await dialog.getByRole("button", { name: /^done$/i }).first().click({ timeout: 5000 }).catch(() => {});
     await page.waitForLoadState("domcontentloaded");
-    await pause(400, 700);
+    await pause(250, 400);
     return true;
   }
 

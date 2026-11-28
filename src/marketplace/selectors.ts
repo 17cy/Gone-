@@ -9,6 +9,11 @@ export type Candidate = (p: Page) => Locator;
 
 export const URLS = {
   start: (site: string) => `https://www.${site}/sl/prelist/suggest`,
+  /** The listing form straight away, in a category we already know (skips search and condition pages). */
+  // With the title eBay shows its "List faster" box (specifics read from the title), as after a search.
+  addItem: (site: string, categoryId: string, title: string, conditionId?: string) =>
+    `https://www.${site}/lstng?mode=AddItem&categoryId=${encodeURIComponent(categoryId)}&title=${encodeURIComponent(title)}` +
+    (conditionId ? `&condition=${encodeURIComponent(conditionId)}` : ""),
   revise: (site: string, itemId: string) => `https://www.${site}/lstng?mode=ReviseItem&itemId=${itemId}`,
   item: (site: string, itemId: string) => `https://www.${site}/itm/${itemId}`,
 };
@@ -140,6 +145,12 @@ export const CONDITION_LABELS: Record<string, RegExp[]> = {
   fair: [/^used$|^pre-owned$/i, /^acceptable/i],
   poor: [/^for parts or not working$/i],
 };
+
+/**
+ * eBay's standard condition ids, passed when opening the form directly. Some categories use other
+ * ids; the form's condition is checked after loading and picked by label if it didn't take.
+ */
+export const CONDITION_IDS: Record<string, string> = { new: "1000", "like new": "3000", good: "3000", fair: "3000", poor: "7000" };
 
 /**
  * Categories the scripted happy path covers. Others fail early with a clear message
