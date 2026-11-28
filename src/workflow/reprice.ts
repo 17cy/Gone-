@@ -1,24 +1,26 @@
-import { repriceKb } from "../bot/keyboards.js";
+import { minPriceKb, repriceConfirmKb, repriceKb } from "../bot/keyboards.js";
 import { money } from "../config.js";
-import { checkListPrice } from "../pricing/limits.js";
+import { HARD_CAP, maxListPrice } from "../pricing/limits.js";
 import type { Item } from "../types.js";
 import { parsePrice } from "./clarify.js";
 import { deps } from "./deps.js";
 
 /*
  * /reprice: the seller changes the price of a live listing by hand. Four quick options
- * (-10%, -5%, +5%, +10%) or a typed amount / percentage. The minimum is never crossed and
- * outrageous prices are refused, same as when the price was first set.
+ * (-10%, -5%, +5%, +10%) or a typed amount / percentage.
+ * A price below the minimum or far above the market needs a second yes; after that the
+ * seller sets a new minimum for the new price. Only impossible prices (0, above the hard cap)
+ * are refused outright.
  */
 
 export const REPRICE_STEPS = [-10, -5, 5, 10];
 
 export type RepriceOption = { pct: number; price: number };
 
-/** The quick options that are allowed: not below the minimum, not the current price. */
-export function repriceOptions(current: number, minPrice: number | null): RepriceOption[] {
+/** The four quick options (any that would equal the current price are left out). */
+export function repriceOptions(current: number): RepriceOption[] {
   return REPRICE_STEPS.map((pct) => ({ pct, price: Math.round(current * (1 + pct / 100)) })).filter(
-    (o) => o.price !== current && o.price > 0 && (minPrice == null || o.price >= minPrice),
+    (o) => o.price !== current && o.price > 0,
   );
 }
 
@@ -40,27 +42,52 @@ export function parseReprice(text: string, current: number): { price: number } |
 
 export async function askReprice(item: Item) {
   const current = item.currentPrice ?? item.startPrice ?? 0;
-  const options = repriceOptions(current, item.minPrice);
-  const hidden = options.length < REPRICE_STEPS.length && item.minPrice;
   await deps.store.updateItem(item.id, { attributes: { pending: { kind: "reprice" } } });
   const text =
     `${item.attributes.draft?.title ?? "Your item"}\n` +
     `Listed at ${money(current)}${item.minPrice ? `, your minimum is ${money(item.minPrice)}` : ""}.\n\n` +
-    "Pick a new price, or type an amount (e.g. 150) or a percentage (e.g. -8% or +5%)." +
-    (hidden ? "\nSome lower options are hidden because they would go below your minimum." : "");
-  await deps.ui.send(item.chatId, text, repriceKb(item.id, options));
+    "Pick a new price, or type an amount (e.g. 150) or a percentage (e.g. -8% or +5%).";
+  await deps.ui.send(item.chatId, text, repriceKb(item.id, repriceOptions(current)));
 }
 
-/** Applies the new price on eBay (or the simulated listing). Returns an error message, or null. */
-export async function applyReprice(itemId: string, price: number): Promise<string | null> {
+/** Why this price needs a second yes, or null if it doesn't. */
+function needsConfirm(item: Item, n: number): string | null {
+  const p = item.attributes.pricing;
+  if (item.minPrice && n < item.minPrice) return `${money(n)} is below your minimum of ${money(item.minPrice)}.`;
+  if (n > maxListPrice(p))
+    return p?.p75 != null
+      ? `${money(n)} is far above the market: most sold between ${money(Math.round(p.p25 ?? 0))} and ${money(Math.round(p.p75))}.`
+      : `${money(n)} is a lot higher than the current price.`;
+  return null;
+}
+
+/**
+ * Changes the price on eBay (or the simulated listing). A price below the minimum or far above
+ * the market first asks for a second yes (confirmed = true, or the same price sent again), and
+ * afterwards asks for a new minimum. Returns an error message, or null.
+ */
+export async function applyReprice(itemId: string, price: number, confirmed = false): Promise<string | null> {
   const { store, ui, market } = deps;
   const item = (await store.getItem(itemId))!;
   if (item.state !== "LIVE") return "This item isn't listed any more, so its price can't be changed.";
   const current = item.currentPrice ?? item.startPrice ?? 0;
   const n = Math.round(price * 100) / 100;
+  if (!(n > 0)) return "The price must be above 0.";
+  if (n > HARD_CAP) return `${money(n)} is too high. The most I can list anything at is ${money(HARD_CAP)}.`;
   if (n === current) return `It's already listed at ${money(current)}.`;
-  const err = checkListPrice(n, item.attributes.pricing, item.minPrice);
-  if (err) return err;
+
+  const pending = item.attributes.pending;
+  const sentTwice = pending?.kind === "reprice" && pending.confirm === n;
+  const why = needsConfirm(item, n);
+  if (why && !confirmed && !sentTwice) {
+    await store.updateItem(itemId, { attributes: { pending: { kind: "reprice", confirm: n } } });
+    await ui.send(
+      item.chatId,
+      `${why}\nChange the price to ${money(n)} anyway? If you do, I'll ask you for a new minimum.`,
+      repriceConfirmKb(itemId, n, current),
+    );
+    return null;
+  }
 
   await store.updateItem(itemId, { attributes: { pending: null } });
   const progress = await ui.progress(item.chatId, `Changing the price to ${money(n)}...`);
@@ -69,9 +96,19 @@ export async function applyReprice(itemId: string, price: number): Promise<strin
   await store.updateItem(itemId, { currentPrice: n });
   await store.addEvent(itemId, "price_change", { from: current, to: n, reason: "Changed by you", manual: true, simulated });
   if (res.screenshotPath) await ui.sendPhoto(item.chatId, res.screenshotPath, "Price change on eBay (dry run, not saved)").catch(() => {});
-  await progress.done(
-    `Price changed from ${money(current)} to ${money(n)}.${simulated ? " This is a dry run, so eBay itself wasn't changed." : ""}` +
-      (item.minPrice ? `\nYour minimum of ${money(item.minPrice)} is unchanged.` : ""),
+  const done = `Price changed from ${money(current)} to ${money(n)}.${simulated ? " This is a dry run, so eBay itself wasn't changed." : ""}`;
+  if (!why) {
+    await progress.done(done + (item.minPrice ? `\nYour minimum of ${money(item.minPrice)} is unchanged.` : ""));
+    return null;
+  }
+  // Out of the usual range: the old minimum may not fit any more, so the seller sets a new one.
+  await progress.done(done);
+  await store.updateItem(itemId, { attributes: { pending: { kind: "reprice_min" } } });
+  await ui.send(
+    item.chatId,
+    `Now set a new minimum for ${money(n)}${item.minPrice ? ` (it was ${money(item.minPrice)})` : ""}. ` +
+      "Tap one, or type an amount or a percentage, e.g. 85%.",
+    minPriceKb(itemId, n),
   );
   return null;
 }

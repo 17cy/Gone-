@@ -119,7 +119,8 @@ export async function setMinimum(itemId: string, input: MinInput): Promise<strin
   const item = (await store.getItem(itemId))!;
   const inPrice = waitingFor(item, "min_price");
   const atApproval = item.state === "AWAIT_APPROVAL";
-  if ((!inPrice && !atApproval) || item.startPrice == null) return null;
+  const afterReprice = item.state === "LIVE" && item.attributes.pending?.kind === "reprice_min";
+  if ((!inPrice && !atApproval && !afterReprice) || item.startPrice == null) return null;
   const listPrice = item.currentPrice ?? item.startPrice;
   const value = "pct" in input ? minFromPct(listPrice, input.pct) : input.amount;
   const err = checkMinPrice(value, listPrice);
@@ -128,6 +129,7 @@ export async function setMinimum(itemId: string, input: MinInput): Promise<strin
   const updated = await store.updateItem(itemId, { minPrice: value, attributes: { pending: null, minPct } });
   await store.addEvent(itemId, "min_price", { minPrice: value, minPct });
   await ui.send(item.chatId, value > 0 ? `Minimum set to ${money(value)}${minPct ? ` (${minPct}% of the price)` : ""}.` : "No minimum set.");
+  if (afterReprice) return null; // the listing stays live; automatic price drops now stop at the new minimum
   if (atApproval) {
     await sendPreview(updated);
     return null;

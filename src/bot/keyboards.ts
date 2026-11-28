@@ -71,7 +71,14 @@ export const repriceKb = (itemId: string, options: { pct: number; price: number 
   return kb.text("Keep the price", `rk:${itemId}`);
 };
 
-export const liveKb =(itemId: string, url: string | null) => {
+/** /reprice outside the usual range: a second yes before the price changes. */
+export const repriceConfirmKb = (itemId: string, price: number, current: number) =>
+  new InlineKeyboard()
+    .text(`Yes, change to ${money(price)}`, `rc:${itemId}:${price}`)
+    .row()
+    .text(`No, keep ${money(current)}`, `rk:${itemId}`);
+
+export const liveKb = (itemId: string, url: string | null) => {
   const kb = new InlineKeyboard();
   if (url && url.startsWith("http")) kb.url("Open listing", url).row();
   return kb.text("Status", `ss:${itemId}`).text("End listing", `en:${itemId}`);

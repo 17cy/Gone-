@@ -33,7 +33,9 @@ export type PendingInput =
   | { kind: "edit_price"; confirm?: number }
   | { kind: "edit_text" }
   /** /reprice on a live listing: a typed amount or percentage. */
-  | { kind: "reprice" };
+  | { kind: "reprice"; confirm?: number }
+  /** After a price outside the usual range: the new minimum. */
+  | { kind: "reprice_min" };
 
 export interface Item {
   id: string;

@@ -65,6 +65,19 @@ export function registerDemoCommands(bot: Bot) {
     });
   });
 
+  // "Yes, change to €X" after a price below the minimum or far above the market.
+  bot.callbackQuery(/^rc:([\w-]+):(\d+(?:\.\d+)?)$/, async (ctx) => {
+    const item = await owned(ctx, ctx.match[1]);
+    if (!item) return;
+    const pending = item.attributes.pending;
+    if (pending?.kind !== "reprice" || pending.confirm !== Number(ctx.match[2])) return; // stale button
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg(async () => {
+      const err = await applyReprice(item.id, Number(ctx.match[2]), true);
+      if (err) await ctx.reply(err);
+    });
+  });
+
   bot.callbackQuery(/^rk:([\w-]+)$/, async (ctx) => {
     const item = await owned(ctx, ctx.match[1]);
     if (!item) return;

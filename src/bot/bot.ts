@@ -131,7 +131,10 @@ export function createBot() {
     if (!item) return;
     await ctx.answerCallbackQuery();
     const kind = item.attributes.pending?.kind;
-    const live = (item.state === "PRICE" && kind === "min_price") || (item.state === "AWAIT_APPROVAL" && kind === "edit_min");
+    const live =
+      (item.state === "PRICE" && kind === "min_price") ||
+      (item.state === "AWAIT_APPROVAL" && kind === "edit_min") ||
+      (item.state === "LIVE" && kind === "reprice_min");
     if (!live) return; // stale button
     await ctx.editMessageReplyMarkup().catch(() => {});
     bg("min", async () => {
@@ -239,7 +242,8 @@ export function createBot() {
         });
       }
       case "min_price":
-      case "edit_min": {
+      case "edit_min":
+      case "reprice_min": {
         const input = parseMin(text);
         if (input == null) return ctx.reply("Send an amount like 250, a percentage like 85%, or 0 for no minimum.");
         return bg("min", async () => {

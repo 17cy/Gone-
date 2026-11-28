@@ -70,7 +70,7 @@ pnpm start
 - `/demo`: loads a ready-made example item (Sony headphones, demo data, no photos) straight at the approval step. Use it on stage if photo upload or the network is slow.
 - `/items`: your items grouped by what they need (waiting for you, working on it, selling, done), with status and price.
 - `/status`: your latest item's timeline. `/status macbook` shows the newest item whose name has that keyword.
-- `/reprice [keyword]`: change a listed item's price: -10%, -5%, +5% or +10%, or type an amount or a percentage (e.g. -8%). Never below your minimum; options that would cross it are hidden.
+- `/reprice [keyword]`: change a listed item's price: -10%, -5%, +5% or +10%, or type an amount or a percentage (e.g. -8%). A price below your minimum or far above the market asks for a second yes, then for a new minimum.
 - `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your minimum).
 
 Simulated things are always labelled "(simulated)" in messages.
@@ -83,7 +83,7 @@ Simulated things are always labelled "(simulated)" in messages.
    Then pick how low you would go: 95%, 90% or 80% of the listing price, no minimum, or type an amount or a percentage (e.g. 85%). It cannot be above the listing price. A percentage minimum follows later price edits; **Edit minimum** on the draft changes it.
 4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve and publish**.
 5. Browser mode: Chrome fills the eBay form live. With `DRY_RUN=true` you get a screenshot of the final page. Otherwise you get the live listing link. Mock mode: instant fake listing.
-6. `/reprice`: tap -5% (or type -8%): "Price changed from €X to €Y". Never below the minimum. The bot also lowers the price on its own over the following days.
+6. `/reprice`: tap -5% (or type -8%): "Price changed from €X to €Y". Below the minimum it asks for a yes first, then a new minimum. The bot also lowers the price on its own over the following days.
 7. `/simulate_offer 140`: the agent recommends countering, accepting or declining. Tap a button.
 8. `/status`: the full event timeline.
 
