@@ -1,13 +1,29 @@
 import { questionKb } from "../bot/keyboards.js";
 import { callStructured } from "../llm/client.js";
 import { CLARIFY_SYSTEM } from "../llm/prompts.js";
-import { ClarifyResult } from "../llm/schemas.js";
+import { ClarifyResult, type ClarifyQuestion, type IntakeResult } from "../llm/schemas.js";
 import type { Item } from "../types.js";
 import { deps } from "./deps.js";
 import { guard, transition } from "./machine.js";
 import { runPricing } from "./price.js";
 
 const MAX_QUESTIONS = 5;
+
+const isColour = (s: string) => /colou?r/i.test(s);
+/** Kinds of item eBay doesn't ask a colour for. */
+const NO_COLOUR = /book|novel|magazine|video game|board game|card game|software|dvd|blu-?ray|compact disc|vinyl/i;
+
+/**
+ * eBay needs a colour for most items. Ask only when the photos didn't give one: drop a colour
+ * question if they did, add one (first) if they didn't and the model forgot.
+ */
+export function colourQuestion(intake: IntakeResult | undefined, questions: ClarifyQuestion[]): ClarifyQuestion[] {
+  const known = (intake?.key_specs ?? []).some((s) => isColour(s.name) && s.value.trim());
+  const asked = (q: ClarifyQuestion) => isColour(q.id) || isColour(q.text);
+  if (known) return questions.filter((q) => !asked(q));
+  if (questions.some(asked) || NO_COLOUR.test(intake?.category ?? "")) return questions;
+  return [{ id: "colour", text: "What colour is it?", options: ["Black", "White", "Silver", "Grey"] }, ...questions];
+}
 
 export async function startClarify(itemId: string) {
   const { store } = deps;
@@ -22,10 +38,10 @@ export async function startClarify(itemId: string) {
       effort: "low",
       content: `Recognised from photos:\n${JSON.stringify(intake, null, 1)}\n\nSeller's note: ${item.attributes.sellerNote ?? "(none)"}`,
     });
-    questions = res.questions
-      .slice(0, MAX_QUESTIONS)
-      .map((q) => ({ ...q, options: q.options.slice(0, 4) }))
-      .filter((q) => q.options.length >= 2);
+    questions = colourQuestion(
+      intake,
+      res.questions.map((q) => ({ ...q, options: q.options.slice(0, 4) })).filter((q) => q.options.length >= 2),
+    ).slice(0, MAX_QUESTIONS);
     await store.updateItem(itemId, { attributes: { questions, answers: {} } });
     await store.addEvent(itemId, "questions", { questions });
   }

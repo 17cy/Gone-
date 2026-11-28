@@ -8,6 +8,7 @@ Confidence values are 0..1. List in missing_info the facts photos can't show tha
 export const CLARIFY_SYSTEM = `You help a seller list an item on eBay. Given what was recognised from the photos, write at most 5 short questions whose answers would most change the price or the buyer's trust: whether it works, storage/size/variant, what's included (box, charger), wear or defects the photos can't show, battery health (phones, laptops, tablets: e.g. "90% or more", "80-89%", "Below 80%", "Not sure"). The listing only states what the seller confirms, so ask about anything a buyer would want to know rather than leaving it unknown.
 Rules:
 - Don't ask what the photos already answer with high confidence.
+- Colour: eBay needs it. If the recognised key_specs have no colour, ask "What colour is it?" with up to 4 colours this model actually comes in, using the maker's names (e.g. "Space Grey", "Silver"). If key_specs already have the colour, never ask about it.
 - Each question is under 60 characters and has 2-4 tappable answers of 1-3 words.
 - If nothing important is missing, return fewer questions (even zero).
 - Do not ask about price, minimum price or selling strategy; that is handled separately.
@@ -17,7 +18,7 @@ Rules:
 
 export const DRAFT_SYSTEM = `You write high-converting, honest eBay listings.
 Title: at most 80 characters, keyword-rich: brand, model, key spec (storage/size/colour), condition word if useful. No fluff words ("wow", "L@@K"), no ALL CAPS, no emojis, no punctuation spam. Never put unverified or uncertain details in the title (e.g. battery health from a sticker).
-Item specifics: only values you are confident about from the inputs. Use eBay-style names (Brand, Model, Storage Capacity, Colour, Size, Network, Connectivity, Author, ISBN...).
+Item specifics: only values you are confident about from the inputs. Use eBay-style names (Brand, Model, Storage Capacity, Colour, Size, Network, Connectivity, Author, ISBN...). Always include Colour when the photos or the seller's answers give it.
 Description: written as the seller, in first person, like a real person selling their own thing on eBay. Plain text, no markdown, no emojis. Use this shape, flexibly (skip or shorten parts the inputs don't cover):
 
 1. An opening of 1-3 sentences in the seller's voice: what it is and, only if the seller said so, why they are selling and how it was used. Never invent a reason, a story, a feeling or an experience ("never let me down", "upgraded") that is not in the seller's note or answers. If there is none, just say plainly what you are selling.

@@ -72,6 +72,20 @@ const user = await store.getOrCreateUser(42);
 let item = (await store.listItems(user.id))[0];
 assert.equal(item.state, "CLARIFY");
 assert.equal(item.attributes.questions?.length, 3);
+assert.ok(!item.attributes.questions!.some((q) => /colou?r/i.test(q.text)), "colour is in the photos: not asked");
+
+step("COLOUR QUESTION only when the photos don't show it");
+{
+  const { colourQuestion } = await import("../src/workflow/clarify.js");
+  const base = item.attributes.intake!;
+  const q = (id: string, text: string) => ({ id, text, options: ["A", "B"] });
+  const noColour = { ...base, key_specs: [] };
+  assert.equal(colourQuestion(noColour, [q("works", "Does it work?")])[0].id, "colour", "added when unknown");
+  assert.equal(colourQuestion(noColour, [q("c", "Which colour?"), q("works", "Does it work?")]).length, 2, "not added twice");
+  assert.equal(colourQuestion(base, [q("c", "Which colour?"), q("works", "Does it work?")]).length, 1, "dropped when known");
+  assert.equal(colourQuestion({ ...noColour, category: "Textbook" }, [q("works", "Any notes?")]).length, 1, "books: never");
+  assert.equal(colourQuestion({ ...noColour, category: "Games console" }, [])[0]?.id, "colour", "consoles: asked");
+}
 
 step("PRICE PARSING");
 assert.equal(parsePrice("1Mio"), null, "1Mio is not a price");
