@@ -21,7 +21,6 @@ export async function startClarify(itemId: string) {
       schema: ClarifyResult,
       system: CLARIFY_SYSTEM,
       effort: "low",
-      maxTokens: 2000,
       content: `Recognised from photos:\n${JSON.stringify(intake, null, 1)}\n\nSeller's note: ${item.attributes.sellerNote ?? "(none)"}`,
     });
     questions = res.questions

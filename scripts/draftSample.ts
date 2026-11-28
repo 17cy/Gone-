@@ -38,7 +38,6 @@ const { questions } = await callStructured({
   schema: ClarifyResult,
   system: CLARIFY_SYSTEM,
   effort: "low",
-  maxTokens: 2000,
   content: `Recognised from photos:\n${JSON.stringify(intake, null, 1)}`,
 });
 const answers: Record<string, string> = {};

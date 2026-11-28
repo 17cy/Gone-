@@ -12,12 +12,25 @@ import { deps } from "./deps.js";
 import { transition } from "./machine.js";
 import { firstCheckAt } from "./monitor.js";
 
+const inFlight = new Set<string>();
+
 /**
  * Only called from the "Approve & publish" callback of the owning user.
  * `useMock` is the user's explicit choice after a browser failure.
  */
-export async function approveAndPublish(item: Item, opts: { useMock?: boolean } = {}) {
+export async function approveAndPublish(snapshot: Item, opts: { useMock?: boolean } = {}) {
+  if (inFlight.has(snapshot.id)) return; // double tap
+  inFlight.add(snapshot.id);
+  try {
+    await publishOnce(snapshot.id, opts);
+  } finally {
+    inFlight.delete(snapshot.id);
+  }
+}
+
+async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
   const { store, ui } = deps;
+  let item = (await store.getItem(itemId))!; // fresh state, not the callback's snapshot
   if (item.state !== "AWAIT_APPROVAL") {
     await ui.send(item.chatId, `Can't publish: the item is ${item.state}.`);
     return;

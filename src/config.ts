@@ -1,4 +1,6 @@
 import "dotenv/config";
+import os from "node:os";
+import path from "node:path";
 import { z } from "zod";
 
 const bool = (def: boolean) =>
@@ -47,7 +49,8 @@ const EnvSchema = z.object({
   MARKETPLACE_MODE: z.enum(["mock", "browser"]).default("mock"),
   DRY_RUN: bool(true),
   EBAY_SITE: optStr.transform((v) => v ?? "ebay.ie"),
-  EBAY_PROFILE_DIR: optStr.transform((v) => v ?? "./.chrome-ebay-profile"),
+  /** Keep the Chrome profile (eBay session cookies) local, never in a synced folder like OneDrive. */
+  EBAY_PROFILE_DIR: optStr.transform((v) => v ?? path.join(process.env.LOCALAPPDATA ?? os.homedir(), "ebay-agent", "chrome-profile")),
   CDP_PORT: optStr.transform((v) => Number(v ?? 9222)),
   CHROME_PATH: optStr,
 });

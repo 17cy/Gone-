@@ -35,6 +35,7 @@ export async function callStructured<S extends z.ZodType>(opts: {
   const content: Content = typeof opts.content === "string" ? [{ type: "text", text: opts.content }] : opts.content;
 
   let lastError = "";
+  let maxTokens = opts.maxTokens ?? 16000;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const retryNote: Content = lastError
       ? [{ type: "text", text: `Your previous answer failed validation: ${lastError}. Return valid JSON matching the schema.` }]
@@ -44,7 +45,7 @@ export async function callStructured<S extends z.ZodType>(opts: {
     try {
       res = await getClient().beta.messages.parse({
         model: config.ANTHROPIC_MODEL,
-        max_tokens: opts.maxTokens ?? 8000,
+        max_tokens: maxTokens,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         system: opts.system,
@@ -67,6 +68,7 @@ export async function callStructured<S extends z.ZodType>(opts: {
     if (res.stop_reason === "refusal") throw new LlmError("Claude declined this request.");
     if (res.stop_reason === "max_tokens") {
       lastError = "output was cut off (too long)";
+      maxTokens *= 2; // thinking counts toward max_tokens; give the retry more room
       continue;
     }
     const checked = opts.schema.safeParse(res.parsed_output);

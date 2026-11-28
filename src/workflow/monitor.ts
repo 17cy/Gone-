@@ -126,7 +126,6 @@ async function repriceStep(item: Item) {
       schema: TractionDecision,
       system: TRACTION_SYSTEM,
       effort: "low",
-      maxTokens: 1500,
       content: JSON.stringify({
         title: item.attributes.draft?.title,
         days_listed: day,

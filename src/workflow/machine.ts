@@ -29,7 +29,9 @@ export async function transition(item: Item, to: ItemState, patch: ItemPatch = {
   if (from !== to && !ALLOWED[from].includes(to) && !(ALWAYS.includes(to) && !TERMINAL.includes(from))) {
     throw new Error(`Invalid transition ${from} -> ${to}`);
   }
-  const updated = await deps.store.updateItem(item.id, { ...patch, state: to });
+  // Any free-text input the bot was waiting for belongs to the old state.
+  const attributes = from !== to ? { ...patch.attributes, pending: null } : patch.attributes;
+  const updated = await deps.store.updateItem(item.id, { ...patch, ...(attributes ? { attributes } : {}), state: to });
   if (from !== to) await deps.store.addEvent(item.id, "state", { from, to, ...payload });
   return updated;
 }

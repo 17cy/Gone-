@@ -26,7 +26,13 @@ export class PhotoBatcher {
     if (!msg || !ctx.from) return;
     let fileId: string | undefined;
     if (msg.photo?.length) fileId = msg.photo[msg.photo.length - 1].file_id; // largest size
-    else if (msg.document?.mime_type?.startsWith("image/")) fileId = msg.document.file_id;
+    else if (msg.document?.mime_type?.startsWith("image/")) {
+      if ((msg.document.file_size ?? 0) > 4.5 * 1024 * 1024) {
+        void ctx.reply("That image file is too large. Please send it as a photo (not as a file).");
+        return;
+      }
+      fileId = msg.document.file_id;
+    }
     if (!fileId) return;
 
     const chatId = msg.chat.id;

@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { config } from "../config.js";
 import type { ListingStatus, MarketplaceClient, PublishInput, PublishResult, ReviseResult } from "./types.js";
 
@@ -30,8 +29,13 @@ export class MockMarketplaceClient implements MarketplaceClient {
     return { simulated: true };
   }
 
-  /** Simulated traction so the repricing diagnosis has something to look at. */
-  async getStatus(): Promise<ListingStatus> {
-    return { state: "active", views: randomInt(25, 90), watchers: randomInt(1, 6), offers: 0 };
+  /**
+   * Simulated traction: steady views and watchers but no offers, i.e. demand exists and price is
+   * the blocker, so the diagnosis reliably chooses a price drop in the demo.
+   */
+  async getStatus(listingId: string): Promise<ListingStatus> {
+    const l = this.listings.get(listingId);
+    const days = l ? 1 + Math.floor((Date.now() - l.createdAt) / 86400_000) : 1;
+    return { state: "active", views: 120 + days * 5, watchers: 7, offers: 0 };
   }
 }
