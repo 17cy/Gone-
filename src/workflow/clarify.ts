@@ -7,7 +7,7 @@ import { deps } from "./deps.js";
 import { guard, transition } from "./machine.js";
 import { runPricing } from "./price.js";
 
-const MAX_QUESTIONS = 3;
+const MAX_QUESTIONS = 5;
 
 export async function startClarify(itemId: string) {
   const { store } = deps;

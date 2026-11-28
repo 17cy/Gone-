@@ -37,7 +37,7 @@ export const ClarifyQuestion = z.object({
 export type ClarifyQuestion = z.infer<typeof ClarifyQuestion>;
 
 export const ClarifyResult = z.object({
-  questions: z.array(ClarifyQuestion).describe("0-3 questions, most price-relevant first"),
+  questions: z.array(ClarifyQuestion).describe("0-5 questions, most price-relevant first"),
 });
 export type ClarifyResult = z.infer<typeof ClarifyResult>;
 
