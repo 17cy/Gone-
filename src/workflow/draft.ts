@@ -10,11 +10,12 @@ import { confirmListPrice } from "./price.js";
 
 /** Trims a title to 80 chars on a word boundary. eBay rejects longer titles. */
 export function fitTitle(t: string): string {
-  const clean = t.replace(/\s+/g, " ").trim();
+  const tidy = (s: string) => s.trim().replace(/[\s,;:\-–|/&+]+$/, "").trim();
+  const clean = tidy(t.replace(/\s+/g, " "));
   if (clean.length <= 80) return clean;
   const cut = clean.slice(0, 80);
   const sp = cut.lastIndexOf(" ");
-  return (sp > 50 ? cut.slice(0, sp) : cut).trim();
+  return tidy(sp > 50 ? cut.slice(0, sp) : cut);
 }
 
 export function draftInput(item: Item): string {
