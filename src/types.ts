@@ -35,7 +35,12 @@ export type PendingInput =
   /** /reprice on a live listing: a typed amount or percentage. */
   | { kind: "reprice"; confirm?: number }
   /** After a price outside the usual range: the new minimum. */
-  | { kind: "reprice_min" };
+  | { kind: "reprice_min" }
+  /** Before the draft: how the buyer gets the item (buttons only). */
+  | { kind: "delivery" };
+
+/** post: postage only. both: postage or collection. collect: collection only. */
+export type Delivery = "post" | "both" | "collect";
 
 export interface Item {
   id: string;
@@ -79,6 +84,8 @@ export interface ItemAttributes {
   previewMessageId?: number;
   /** Minimum as a percentage of the listing price (e.g. 90). It follows price edits. Null for a typed amount. */
   minPct?: number | null;
+  /** How the buyer gets the item. Postage is always Economy SDS Courier at POSTAGE_COST, buyer pays. */
+  delivery?: Delivery;
   [k: string]: unknown;
 }
 

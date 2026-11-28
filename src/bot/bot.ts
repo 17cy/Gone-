@@ -1,7 +1,8 @@
 import { Bot, type Context } from "grammy";
 import { config, money } from "../config.js";
-import type { Item, Strategy } from "../types.js";
+import type { Delivery, Item, Strategy } from "../types.js";
 import { answerQuestion, askFreeAnswer, parsePrice } from "../workflow/clarify.js";
+import { setDelivery } from "../workflow/delivery.js";
 import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
@@ -143,6 +144,17 @@ export function createBot() {
     });
   });
 
+  // ---- Delivery, before the draft ----
+  bot.callbackQuery(/^dl:([\w-]+):(post|both|collect)$/, async (ctx) => {
+    const [, itemId, choice] = ctx.match;
+    const item = await ownedItem(ctx, itemId);
+    if (!item) return;
+    await ctx.answerCallbackQuery();
+    if (item.state !== "PRICE" || item.attributes.pending?.kind !== "delivery") return; // stale button
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg("delivery", () => setDelivery(itemId, choice as Delivery));
+  });
+
   bot.callbackQuery(/^em:([\w-]+)$/, async (ctx) => {
     const item = await ownedItem(ctx, ctx.match[1]);
     if (!item) return;
@@ -259,6 +271,8 @@ export function createBot() {
           if (err) await ctx.reply(err);
         });
       }
+      case "delivery":
+        return ctx.reply("Tap one of the buttons above: Post it to them, Post or collect, or Collection only.");
       case "edit_text":
         return bg("edit-text", () => editText(item.id, text));
       case "reprice": {

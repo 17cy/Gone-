@@ -51,7 +51,13 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
   );
 
   try {
-    const res = await market.publish({ itemId: item.id, draft, photoPaths: item.attributes.photoPaths ?? [] });
+    const res = await market.publish({
+      itemId: item.id,
+      draft,
+      photoPaths: item.attributes.photoPaths ?? [],
+      delivery: item.attributes.delivery ?? "post",
+      postageCost: config.POSTAGE_COST,
+    });
     const now = new Date();
     item = await transition(
       item,

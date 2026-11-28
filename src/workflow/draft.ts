@@ -4,6 +4,7 @@ import { callStructured } from "../llm/client.js";
 import { DRAFT_SYSTEM, EDIT_TEXT_SYSTEM } from "../llm/prompts.js";
 import { ListingDraft as DraftSchema, TextEdit, type ListingDraft } from "../llm/schemas.js";
 import type { Item } from "../types.js";
+import { deliveryLine } from "./delivery.js";
 import { deps } from "./deps.js";
 import { transition } from "./machine.js";
 import { confirmListPrice } from "./price.js";
@@ -63,6 +64,7 @@ export function previewText(item: Item): string {
       ? `Market median: ${money(p.median == null ? null : Math.round(p.median))} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? " (demo data)" : ""}`
       : "No market data",
     `Condition: ${d.condition}`,
+    deliveryLine(item.attributes.delivery),
     `Category: ${d.category_suggestion.replace(/\.$/, "")}`,
     specifics ? `Specifics: ${specifics}` : "",
     DIVIDER,

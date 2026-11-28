@@ -288,7 +288,15 @@ export class EbayBrowserClient implements MarketplaceClient {
       await this.type(await this.need(page, S.price, "the price field", shot), draft.price.toFixed(2));
       await shot("price");
 
-      // 11. Postage: left on the account's default postage policy (set it once in eBay).
+      // 11. Delivery: postage (Economy SDS Courier, buyer pays a fixed cost), collection, or both.
+      const deliveryOk = await this.fillDelivery(page, input.delivery ?? "post", input.postageCost ?? config.POSTAGE_COST);
+      console.log(`[ebay] delivery: ${input.delivery ?? "post"} ${deliveryOk ? "set" : "NOT confirmed"}`);
+      if (!deliveryOk && !config.DRY_RUN) {
+        await shot("error-delivery");
+        throw new MarketplaceError("I couldn't set the delivery options on eBay, so I didn't list it.");
+      }
+      await shot("delivery");
+
       const photos = Math.min(input.photoPaths.length, 12);
       const uploaded = await this.waitForPhotos(page, photos, uploadStarted);
       console.log(`[ebay] photos: ${uploaded ? `${photos} uploaded` : "upload not confirmed"} after ${Date.now() - uploadStarted} ms`);
@@ -407,6 +415,65 @@ export class EbayBrowserClient implements MarketplaceClient {
         return id && name ? { id, name } : null;
       })
       .catch(() => null);
+  }
+
+  /**
+   * The form's Delivery section. Picks the card (postage only / postage and local collection /
+   * local collection only); for postage also Economy SDS Courier, "Buyer pays" and the cost.
+   * Returns true only when the form shows what was asked for.
+   */
+  private async fillDelivery(page: Page, delivery: "post" | "both" | "collect", cost: number): Promise<boolean> {
+    try {
+      const card = { post: /^postage only$/i, both: /^postage and local collection$/i, collect: /^local collection only$/i }[delivery];
+      const cardEl = page.getByText(card).first();
+      await cardEl.scrollIntoViewIfNeeded({ timeout: 5000 });
+      await cardEl.click();
+      await pause(250, 400);
+      if (delivery === "collect") {
+        // eBay redraws the section (grey placeholders first). Done when "Item location" is back and
+        // there is no postage section.
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          const t = await page.evaluate(() => document.body.innerText).catch(() => "");
+          if (/\nItem location\n/i.test(t) && !/\nDomestic postage\n/i.test(t)) return true;
+          await page.waitForTimeout(200);
+        }
+        return false;
+      }
+
+      await page.getByText(/^Economy SDS Courier$/).first().click({ timeout: 5000 });
+      await pause();
+      const buyerPays = page.getByRole("button", { name: /^buyer pays$/i }).or(page.getByText(/^buyer pays$/i)).first();
+      await buyerPays.click({ timeout: 3000 }).catch(() => {});
+      await pause();
+
+      await page.getByText(/^Edit postage cost$/).first().click({ timeout: 5000 });
+      const dialog = page.getByRole("dialog").filter({ hasText: /postage cost/i }).last();
+      const box = (await dialog.getByRole("textbox").first().isVisible({ timeout: 3000 }).catch(() => false))
+        ? dialog.getByRole("textbox").first()
+        : page.locator("input[id*='@dialog'][id*='se-textbox']").last();
+      await box.waitFor({ state: "visible", timeout: 5000 });
+      await box.fill(cost.toFixed(2));
+      await pause();
+      const save = dialog.getByRole("button", { name: /^save$/i }).or(page.getByRole("button", { name: /^save$/i })).first();
+      await save.click({ timeout: 3000 });
+      await pause(300, 450);
+
+      // The summary under "The buyer will pay:" must now show the cost.
+      const shown = await page.evaluate(() => document.body.innerText.match(/The buyer will pay:\s*([^\n]*\n?[^\n]*)/i)?.[1] ?? "").catch(() => "");
+      const digits = shown.replace(/[^\d.,]/g, "").replace(",", ".");
+      const econChosen = await page
+        .evaluate(() => {
+          const label = [...document.querySelectorAll(".se-shipping-service-card-content__label")].find((e) => /economy sds courier/i.test(e.textContent ?? ""));
+          const btn = label?.closest("button");
+          return btn ? btn.getAttribute("aria-pressed") !== "false" : true;
+        })
+        .catch(() => true);
+      return Number(digits) === cost && econChosen;
+    } catch (e) {
+      console.warn(`[ebay] delivery: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
+      return false;
+    }
   }
 
   /** The form already shows the right condition (e.g. from the condition id in the URL). */

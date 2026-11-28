@@ -39,7 +39,7 @@ Run `supabase/migrations/20261128000000_init.sql` in the Supabase SQL editor, or
 ### eBay browser mode
 1. Run `pnpm chrome`. It starts a **separate** Chrome profile with remote debugging on `CDP_PORT` and opens eBay. The profile lives in `EBAY_PROFILE_DIR`, by default `%LOCALAPPDATA%\ebay-agent\chrome-profile`. Keep it outside OneDrive, because it holds your eBay session.
 2. **Log in to eBay yourself** in that window. The bot never automates login, 2FA or captchas. If it ever lands on a sign-in page it stops without clicking, sends you the screenshot and waits.
-3. In eBay, set a default postage policy once. The script leaves postage on your account default.
+3. Delivery is asked for every item before the draft: postage only, postage or collection, or collection only. Postage is always Economy SDS Courier and the buyer pays `POSTAGE_COST` (default 9). Collection uses the item location on your eBay account.
 4. Run `pnpm browser:dryrun path\to\photo.jpg` to fill the form with a sample item. It always runs as a dry run and saves screenshots to `./debug`.
 5. Set `MARKETPLACE_MODE=browser`. Keep `DRY_RUN=true` until the dry run looks right, then switch to `false` for one real listing.
 

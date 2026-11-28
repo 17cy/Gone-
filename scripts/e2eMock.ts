@@ -18,7 +18,8 @@ const { answerQuestion, parsePrice } = await import("../src/workflow/clarify.js"
 const { askEditMinimum, chooseSuggestion, parseMin, setMinimum, typedListPrice } = await import("../src/workflow/price.js");
 const { recoverInterrupted } = await import("../src/workflow/machine.js");
 const { priceSuggestions } = await import("../src/pricing/limits.js");
-const { editPrice, editText } = await import("../src/workflow/draft.js");
+const { editPrice, editText, previewText } = await import("../src/workflow/draft.js");
+const { setDelivery } = await import("../src/workflow/delivery.js");
 const { approveAndPublish } = await import("../src/workflow/publish.js");
 const { fastForward, runDueChecks } = await import("../src/workflow/monitor.js");
 const { simulateOffer, adviseOffer } = await import("../src/workflow/offers.js");
@@ -110,7 +111,17 @@ assert.equal(item.attributes.pending?.kind, "min_price");
 assert.match((await setMinimum(item.id, { amount: 10_000 })) ?? "", /cannot be above the listing price/);
 assert.equal(await setMinimum(item.id, { pct: 90 }), null);
 item = await get(item.id);
+assert.equal(item.state, "PRICE", "delivery is asked before the draft");
+assert.equal(item.attributes.pending?.kind, "delivery");
+
+step("DELIVERY: post or collect");
+await setDelivery(item.id, "both");
+item = await get(item.id);
 assert.equal(item.state, "AWAIT_APPROVAL", `expected AWAIT_APPROVAL, got ${item.state}`);
+assert.equal(item.attributes.delivery, "both");
+assert.match(previewText(item), /Delivery: Postage \(Economy SDS Courier, buyer pays €9\) or collection in person/);
+await setDelivery(item.id, "collect"); // stale button: ignored
+assert.equal((await get(item.id)).attributes.delivery, "both");
 assert.equal(item.minPrice, Math.floor(balanced * 0.9));
 assert.equal(item.attributes.minPct, 90);
 assert.ok(item.attributes.draft!.title.length <= 80);

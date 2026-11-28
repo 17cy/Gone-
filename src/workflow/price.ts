@@ -5,14 +5,15 @@ import { checkListPrice, checkMinPrice, CONFIRM_ABOVE, minFromPct, priceSuggesti
 import type { Item, Strategy } from "../types.js";
 import { deps } from "./deps.js";
 import { parsePrice } from "./clarify.js";
-import { runDraft, sendPreview } from "./draft.js";
-import { guard, transition } from "./machine.js";
+import { askDelivery } from "./delivery.js";
+import { sendPreview } from "./draft.js";
 
 /*
  * PRICE, in three steps:
  *   1. scrape sold listings once and show the market with three suggested prices
  *   2. the seller taps one (or types their own); it is checked against the market
- *   3. the seller sets a minimum (at most the listing price); then DRAFT
+ *   3. the seller sets a minimum (at most the listing price)
+ *   4. the seller picks how the buyer gets it (delivery.ts); then DRAFT
  */
 
 export async function runPricing(itemId: string) {
@@ -111,7 +112,7 @@ export function parseMin(text: string): MinInput | null {
 
 /**
  * Sets the minimum, as a percentage of the listing price or a fixed amount.
- * In PRICE it then writes the draft; at the approval step it shows the updated preview.
+ * In PRICE it then asks about delivery; at the approval step it shows the updated preview.
  * Returns a message if it was not accepted.
  */
 export async function setMinimum(itemId: string, input: MinInput): Promise<string | null> {
@@ -134,8 +135,7 @@ export async function setMinimum(itemId: string, input: MinInput): Promise<strin
     await sendPreview(updated);
     return null;
   }
-  await transition(updated, "DRAFT");
-  await guard(itemId, "draft", () => runDraft(itemId));
+  await askDelivery(updated);
   return null;
 }
 

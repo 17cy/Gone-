@@ -28,6 +28,15 @@ export const minPriceKb = (itemId: string, listPrice: number) => {
   return kb.text("No minimum", `mp:${itemId}:0`);
 };
 
+/** How the buyer gets it, asked before the draft. */
+export const deliveryKb = (itemId: string) =>
+  new InlineKeyboard()
+    .text("Post it to them", `dl:${itemId}:post`)
+    .row()
+    .text("Post or collect", `dl:${itemId}:both`)
+    .row()
+    .text("Collection only", `dl:${itemId}:collect`);
+
 export const approvalKb = (itemId: string) =>
   new InlineKeyboard()
     .text("Approve and publish", `ap:${itemId}`)

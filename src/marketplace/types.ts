@@ -4,6 +4,10 @@ export interface PublishInput {
   itemId: string;
   draft: ListingDraft;
   photoPaths: string[];
+  /** Defaults to postage only. */
+  delivery?: import("../types.js").Delivery;
+  /** What the buyer pays for postage (Economy SDS Courier). */
+  postageCost?: number;
 }
 
 export interface PublishResult {
