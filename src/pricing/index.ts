@@ -171,7 +171,6 @@ export function pricingSummary(p: PricingResult): string {
   const lines = [
     `Recent sold prices for "${p.query}": ${n} sale${n === 1 ? "" : "s"}${p.soldLast30Days ? `, ${p.soldLast30Days} in the last 30 days` : ""}.`,
     `Most sold between ${money(whole(p.p25))} and ${money(whole(p.p75))}. Median ${money(whole(p.median))}.`,
-    `Only sales of this exact model in ${conditionGroup(p.condition)} condition are counted.`,
   ];
   if (p.confidence === "low") lines.push(`Low confidence: only ${n} comparable sale${n === 1 ? "" : "s"}.`);
   if (p.source === "cache") lines.push("This is saved market data. The live lookup failed or was too slow.");
