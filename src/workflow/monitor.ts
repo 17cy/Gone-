@@ -67,7 +67,7 @@ export async function runDueChecks(): Promise<number> {
           await deps.store.addEvent(item.id, "error", { step: "reprice", message: String(e) });
           // Push the check out an hour so a failure doesn't retry every minute.
           await deps.store.updateItem(item.id, { nextCheckAt: new Date(Date.now() + 3600_000).toISOString() });
-          await deps.ui.send(item.chatId, `⚠️ Price check failed: ${e instanceof Error ? e.message : e}. I'll try again in an hour.`).catch(() => {});
+          await deps.ui.send(item.chatId, `Price check failed: ${e instanceof Error ? e.message : e}. I'll try again in an hour.`).catch(() => {});
         }
       }
     }
@@ -89,7 +89,7 @@ async function repriceStep(item: Item) {
 
   if (status.state === "sold") {
     await transition(item, "SOLD", { nextCheckAt: null });
-    await ui.send(item.chatId, `💰 Sold at ${money(item.currentPrice)}!`);
+    await ui.send(item.chatId, `Sold for ${money(item.currentPrice)}.`);
     return;
   }
 
@@ -101,8 +101,8 @@ async function repriceStep(item: Item) {
     await ui.send(
       item.chatId,
       [
-        `⏹️ Day ${day}: no sale after ${sched.endDay} days, so I've stopped repricing${sim}.`,
-        `Started at ${money(item.startPrice)}, now ${money(item.currentPrice)} (floor ${money(item.minPrice)}), ${changes.length} price change(s).`,
+        `Day ${day}: no sale after ${sched.endDay} days. I stopped repricing${sim}.`,
+        `Started at ${money(item.startPrice)}, now ${money(item.currentPrice)} (minimum ${money(item.minPrice)}), ${changes.length} price change(s).`,
         simulated ? "" : "If it's still live on eBay, end it in My eBay or relist it; I don't end listings automatically yet.",
         "Send new photos to relist with a fresh draft.",
       ]
@@ -147,7 +147,7 @@ async function repriceStep(item: Item) {
     await store.updateItem(item.id, { nextCheckAt, attributes: { repriceStep: nextStep, ...(draft ? { draft } : {}) } });
     await store.addEvent(item.id, "title_change", { title: newTitle, reason: decision.reason, simulated: res.simulated || simulated });
     if (res.screenshotPath) await ui.sendPhoto(item.chatId, res.screenshotPath, "Title revision (dry run)").catch(() => {});
-    await ui.send(item.chatId, `✏️ Day ${day}: new title${res.simulated || simulated ? " (simulated)" : ""}: "${newTitle}"\nWhy: ${decision.reason}${trafficNote}\nPrice stays ${money(current)}.`);
+    await ui.send(item.chatId, `Day ${day}: new title${res.simulated || simulated ? " (simulated)" : ""}: "${newTitle}"\nWhy: ${decision.reason}${trafficNote}\nPrice stays ${money(current)}.`);
     return;
   }
 
@@ -155,7 +155,7 @@ async function repriceStep(item: Item) {
   if (next >= current) {
     await store.updateItem(item.id, { nextCheckAt, attributes: { repriceStep: nextStep } });
     await store.addEvent(item.id, "price_hold", { price: current, reason: "at floor" });
-    await ui.send(item.chatId, `⏸️ Day ${day}: no sale yet, but ${money(current)} is already your floor, so I'm holding the price.${trafficNote}`);
+    await ui.send(item.chatId, `Day ${day}: no sale yet. ${money(current)} is already your minimum, so the price stays.${trafficNote}`);
     return;
   }
 
@@ -171,7 +171,7 @@ async function repriceStep(item: Item) {
   if (res.screenshotPath) await ui.sendPhoto(item.chatId, res.screenshotPath, "Price revision on eBay (dry run, not saved)").catch(() => {});
   await ui.send(
     item.chatId,
-    `📉 Day ${day}: price ${money(current)} → ${money(next)}${priceSim ? " (simulated)" : ""}.\nWhy: ${reason}${trafficNote}\nFloor ${money(floor)} stays untouched.`,
+    `Day ${day}: price lowered from ${money(current)} to ${money(next)}${priceSim ? " (simulated)" : ""}.\nWhy: ${reason}${trafficNote}\nYour minimum of ${money(floor)} is unchanged.`,
     liveKb(item.id, simulated ? null : item.listingUrl),
   );
 }

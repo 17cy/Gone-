@@ -14,7 +14,10 @@ const { LocalStore } = await import("../src/store/local.js");
 const { MockMarketplaceClient } = await import("../src/marketplace/mock.js");
 const { initDeps, deps } = await import("../src/workflow/deps.js");
 const { startItem } = await import("../src/workflow/intake.js");
-const { answerQuestion, setStrategy, setMinPrice } = await import("../src/workflow/clarify.js");
+const { answerQuestion, parsePrice } = await import("../src/workflow/clarify.js");
+const { chooseSuggestion, setMinPrice, typedListPrice } = await import("../src/workflow/price.js");
+const { recoverInterrupted } = await import("../src/workflow/machine.js");
+const { priceSuggestions } = await import("../src/pricing/limits.js");
 const { editPrice, editText } = await import("../src/workflow/draft.js");
 const { approveAndPublish } = await import("../src/workflow/publish.js");
 const { fastForward, runDueChecks } = await import("../src/workflow/monitor.js");
@@ -48,7 +51,7 @@ const say = (t: string) => {
 const fakeUi = {
   send: async (_c: number, t: string) => (say(t), log.length),
   edit: async (_c: number, _m: number, t: string) => say(t),
-  progress: async (_c: number, t: string) => (say(`⏳ ${t}`), { update: async (x: string) => say(`⏳ ${x}`), done: async (x: string) => say(x) }),
+  progress: async (_c: number, t: string) => (say(`[progress] ${t}`), { update: async (x: string) => say(`[progress] ${x}`), done: async (x: string) => say(x) }),
   sendPhoto: async (_c: number, p: string, cap?: string) => say(`[photo ${p}] ${cap ?? ""}`),
   sendAlbum: async (_c: number, ps: string[]) => say(`[album ${ps.length} photos]`),
   download: async (_f: string, dest: string) => {
@@ -69,19 +72,49 @@ let item = (await store.listItems(user.id))[0];
 assert.equal(item.state, "CLARIFY");
 assert.equal(item.attributes.questions?.length, 3);
 
-step("CLARIFY");
+step("PRICE PARSING");
+assert.equal(parsePrice("1Mio"), null, "1Mio is not a price");
+assert.equal(parsePrice("2k"), null);
+assert.equal(parsePrice("1,200"), 1200);
+assert.equal(parsePrice("€120,50"), 120.5);
+assert.equal(parsePrice("150 eur"), 150);
+
+step("CLARIFY -> PRICE (scrape first, then suggestions)");
 for (let qi = 0; qi < 3; qi++) await answerQuestion(item.id, qi, item.attributes.questions![qi].options[0]);
-await setStrategy(item.id, "balanced");
-await setMinPrice(item.id, 230);
+item = await get(item.id);
+assert.equal(item.state, "PRICE", `expected PRICE, got ${item.state}`);
+assert.equal(item.attributes.pending?.kind, "choose_price");
+assert.ok(item.attributes.pricing!.compsUsed.length >= 8, "priced from cached comps");
+const sugg = priceSuggestions(item.attributes.pricing);
+assert.ok(sugg.length >= 2, "suggestions shown");
+console.log(`  suggestions ${sugg.map((x) => `${x.strategy} ${x.price}`).join(", ")}`);
+
+step("RESTART while waiting for the seller");
+await recoverInterrupted([item]);
+item = await get(item.id);
+assert.equal(item.state, "PRICE", "waiting for the seller is not interrupted work");
+
+step("OUTRAGEOUS LISTING PRICE");
+assert.match((await typedListPrice(item.id, 1_000_000)) ?? "", /far above the market/);
+assert.match((await typedListPrice(item.id, 5000)) ?? "", /far above the market/);
+
+step("CHOOSE balanced, then MINIMUM");
+await chooseSuggestion(item.id, "balanced");
+item = await get(item.id);
+const balanced = sugg.find((x) => x.strategy === "balanced")!.price;
+assert.equal(item.startPrice, balanced);
+assert.equal(item.attributes.pending?.kind, "min_price");
+assert.match((await setMinPrice(item.id, 10_000)) ?? "", /cannot be above the listing price/);
+assert.equal(await setMinPrice(item.id, 230), null);
 item = await get(item.id);
 assert.equal(item.state, "AWAIT_APPROVAL", `expected AWAIT_APPROVAL, got ${item.state}`);
-assert.ok(item.attributes.pricing!.compsUsed.length >= 8, "priced from cached comps");
-assert.ok(item.startPrice! >= 230);
+assert.equal(item.minPrice, 230);
 assert.ok(item.attributes.draft!.title.length <= 80);
 console.log(`  start price ${item.startPrice}, median ${item.attributes.pricing!.median}`);
 
 step("EDITS");
 assert.match((await editPrice(item.id, 100)) ?? "", /below your minimum/);
+assert.match((await editPrice(item.id, 1_000_000)) ?? "", /far above the market/);
 assert.equal(await editPrice(item.id, 279), null);
 await editText(item.id, "shorter title please");
 item = await get(item.id);
@@ -121,6 +154,26 @@ assert.equal(item.state, "ENDED");
 
 const events = await store.listEvents(item.id);
 console.log(`\n${events.length} events: ${[...new Set(events.map((e) => e.type))].join(", ")}`);
+// ---- No market data: seller types the price; large prices need a second send ----
+{
+  console.log("\n== NO MARKET DATA ==");
+  await store.setPriceCache("apple iphone 13 128gb", "ebay.co.uk", []);
+  await startItem(1, 43, ["a"], "");
+  const u = await store.getOrCreateUser(43);
+  let it = (await store.listItems(u.id))[0];
+  for (let qi = 0; qi < 3; qi++) await answerQuestion(it.id, qi, it.attributes.questions![qi].options[0]);
+  it = await get(it.id);
+  assert.equal(it.state, "PRICE");
+  assert.equal(priceSuggestions(it.attributes.pricing).length, 0);
+  assert.match((await typedListPrice(it.id, 1_000_000)) ?? "", /too high/);
+  assert.match((await typedListPrice(it.id, 3000)) ?? "", /Send 3000 again to confirm/);
+  assert.equal(await typedListPrice(it.id, 3000), null, "second send confirms");
+  it = await get(it.id);
+  assert.equal(it.startPrice, 3000);
+  assert.equal(it.attributes.pending?.kind, "min_price");
+  console.log("no market data: OK");
+}
+
 // ---- /demo seed: ready-made item at the approval step, then publish (mock) and reprice ----
 {
   console.log("\n== /demo ==");

@@ -55,7 +55,7 @@ export async function guard(itemId: string, step: Step, fn: () => Promise<void>)
       await transition(item, "FAILED", { attributes: { failedStep: step } }, { step });
     }
     const friendly = e instanceof LlmError ? msg : `Something went wrong while doing the ${step} step: ${msg}`;
-    await deps.ui.send(item.chatId, `⚠️ ${friendly}`, retryKb(itemId)).catch(() => {});
+    await deps.ui.send(item.chatId, friendly, retryKb(itemId)).catch(() => {});
   }
 }
 
@@ -76,8 +76,10 @@ export async function recoverInterrupted(items: Item[]) {
   for (const item of items) {
     const step = stepOf[item.state];
     if (!step) continue;
+    // PRICE waiting on the seller (price choice or minimum) is not interrupted work.
+    if (item.state === "PRICE" && item.attributes.pending) continue;
     await transition(item, "FAILED", { attributes: { failedStep: step } }, { reason: "restart" });
     const extra = item.state === "PUBLISHING" ? " Publishing was interrupted: check your eBay account before retrying, it may already be listed." : "";
-    await deps.ui.send(item.chatId, `⚠️ I restarted while working on an item (${step}).${extra}`, retryKb(item.id)).catch(() => {});
+    await deps.ui.send(item.chatId, `I restarted while working on an item (step: ${step}).${extra}`, retryKb(item.id)).catch(() => {});
   }
 }

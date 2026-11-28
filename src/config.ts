@@ -36,7 +36,7 @@ const EnvSchema = z.object({
   APIFY_TOKEN: optStr,
   APIFY_SOLD_ACTOR_ID: optStr.transform((v) => v ?? "caffein.dev/ebay-sold-listings"),
   APIFY_SOLD_ACTOR_ID_FALLBACK: optStr.transform((v) => v ?? "crawloop/ebay-sold-listings-scraper"),
-  PRICE_SITES: csv.transform((s) => (s.length ? s : ["ebay.co.uk", "ebay.ie"])),
+  PRICE_SITES: csv.transform((s) => (s.length ? s : ["ebay.co.uk"])),
 
   /** Approximate FX used to convert comps into the listing currency. */
   GBP_EUR_RATE: optStr.transform((v) => Number(v ?? 1.17)),

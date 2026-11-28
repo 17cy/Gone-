@@ -25,8 +25,10 @@ export interface User {
 /** Free-text input the bot is waiting for from this user. */
 export type PendingInput =
   | { kind: "answer"; questionId: string }
+  /** Price suggestions are on screen; a typed number is the seller's own listing price. */
+  | { kind: "choose_price"; confirm?: number }
   | { kind: "min_price" }
-  | { kind: "edit_price" }
+  | { kind: "edit_price"; confirm?: number }
   | { kind: "edit_text" };
 
 export interface Item {

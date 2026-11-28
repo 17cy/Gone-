@@ -42,7 +42,7 @@ export function registerDemoCommands(bot: Bot) {
     if (!item) return;
     await fastForward(item, days);
     const updated = (await deps.store.getItem(item.id))!;
-    await ctx.reply(`⏩ (simulated) Moved this item's clock forward ${days} day(s). It has now been listed for ${daysListed(updated)} day(s). Running due checks…`);
+    await ctx.reply(`Simulated: moved the item's clock forward ${days} day(s). Listed for ${daysListed(updated)} day(s) now. Running due checks.`);
     bg(async () => {
       const n = await runDueChecks();
       if (n === 0) {
@@ -75,7 +75,7 @@ export function registerDemoCommands(bot: Bot) {
     const item = await owned(ctx, ctx.match[1]);
     if (!item) return;
     await ctx.reply(
-      `${item.attributes.draft?.title ?? "Item"}\n${item.state} · ${money(item.currentPrice)} (floor ${money(item.minPrice)}) · listed ${daysListed(item)} day(s)${item.attributes.simulatedListing ? " · simulated listing" : ""}\n/status ${item.id.slice(0, 6)} for the full timeline.`,
+      `${item.attributes.draft?.title ?? "Item"}\n${item.state} · ${money(item.currentPrice)} (minimum ${money(item.minPrice)}) · listed ${daysListed(item)} day(s)${item.attributes.simulatedListing ? " · simulated listing" : ""}\n/status ${item.id.slice(0, 6)} for the full timeline.`,
     );
   });
 
@@ -86,8 +86,8 @@ export function registerDemoCommands(bot: Bot) {
     await ctx.editMessageReplyMarkup().catch(() => {});
     await ctx.reply(
       item.attributes.simulatedListing
-        ? "⏹️ Ended (simulated listing). Repricing stopped."
-        : "⏹️ Repricing stopped. I don't end eBay listings automatically yet: end it in My eBay too.",
+        ? "Listing ended (simulated). Repricing stopped."
+        : "Repricing stopped. I can't end eBay listings yet, so end it in My eBay as well.",
     );
   });
 }

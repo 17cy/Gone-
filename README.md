@@ -2,7 +2,7 @@
 
 **Gone! sells your stuff on eBay for you, from Telegram.**
 
-Send a few photos of an item to the bot. A fixed workflow does the rest: it identifies the item, asks at most 3 questions, prices it from real sold listings, writes the listing and waits for you to tap **Approve & publish**. It then lists the item on eBay through your own logged-in Chrome and lowers the price on a schedule, never below your floor.
+Send a few photos of an item to the bot. A fixed workflow does the rest: it identifies the item, asks at most 3 questions, looks up real sold listings and suggests three listing prices, asks for your minimum, writes the listing and waits for you to tap **Approve and publish**. It then lists the item on eBay through your own logged-in Chrome and lowers the price on a schedule, never below your minimum.
 
 ```
 INTAKE → CLARIFY → PRICE → DRAFT → AWAIT_APPROVAL → PUBLISHING → LIVE → (repricing) → SOLD / ENDED
@@ -71,18 +71,19 @@ pnpm start
 - `/items`: your items with status and price.
 - `/status <id>`: an item's timeline. The id can be the 6-character prefix shown in `/items`.
 - `/fastforward <days> [id]`: demo only. Moves the item's clock forward and runs due repricing steps now.
-- `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your floor).
+- `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your minimum).
 
 Simulated things are always labelled "(simulated)" in messages.
 
 ## Demo script (about 2 minutes)
 
 1. `/start`, then send 3 photos of a real item (an album is fine). Backup: `/demo` skips steps 1–3 and shows a ready draft. The bot replies "I think this is: …" with the condition, defects and anything it's unsure about.
-2. Tap answers to the 2–3 questions, pick ⚖️ **Balanced**, and type your minimum, e.g. `150`.
-3. The bot replies "Based on N recent sold listings… median €X". If data is thin, it says so ("low confidence").
-4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve & publish**.
+2. Tap answers to the 2–3 questions.
+3. The bot looks up sold listings and replies "Recent sold prices for ...: most sold between €X and €Y". If data is thin, it says so ("low confidence"). Tap one of the three suggested prices (Quick sale, Typical price, High price) or type your own. Prices far above the market (more than 2x the upper quartile) are rejected.
+   Then pick a minimum (buttons at 70/80/90% of the listing price) or type one. It cannot be above the listing price.
+4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve and publish**.
 5. Browser mode: Chrome fills the eBay form live. With `DRY_RUN=true` you get a screenshot of the final page. Otherwise you get the live listing link. Mock mode: instant fake listing.
-6. `/fastforward 7`: "Day 7: price €X → €Y. Why: …", never below the floor.
+6. `/fastforward 7`: "Day 7: price lowered from €X to €Y. Why: ...", never below the minimum.
 7. `/simulate_offer 140`: the agent recommends countering, accepting or declining. Tap a button.
 8. `/status`: the full event timeline.
 
@@ -106,7 +107,8 @@ Adding the official eBay API later means one more `MarketplaceClient` implementa
 ## Safety rules built in
 
 - Nothing is published without the **Approve & publish** tap from the user who owns the item (checked on every callback).
-- Prices never go below the floor: on edits, on publish, on repricing and on offers.
+- Prices never go below the minimum: on edits, on publish, on repricing and on offers.
+- Typed prices are parsed strictly ("1Mio" or "2k" are rejected), capped at 2x the upper sold quartile when there is market data, and must be sent twice to confirm above €1,500 when there is none.
 - No login, captcha or 2FA automation, and no stealth plugins. One tab, human pacing, a screenshot at every step.
 - Secrets come only from `.env`. Telegram file URLs (which contain the bot token) are never logged or stored.
 - After a restart, items that were mid-step are marked failed with a Retry button. An interrupted publish warns you to check eBay first.

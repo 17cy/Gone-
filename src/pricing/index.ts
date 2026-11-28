@@ -70,26 +70,18 @@ export async function priceItem(args: {
   });
 }
 
-const STRATEGY_LABEL: Record<Strategy, string> = { quick: "quick sale (≈25th percentile)", balanced: "balanced (≈median)", max: "max price (≈75th percentile)" };
+const whole = (n: number | null) => (n == null ? null : Math.round(n));
 
-/** Honest summary for Telegram. */
+/** Honest market summary for Telegram. Suggestions and the minimum come after it. */
 export function pricingSummary(p: PricingResult): string {
-  const lines: string[] = [];
-  if (p.compsUsed.length === 0) {
-    lines.push(`📉 I couldn't find recent sold listings for "${p.query}", so I have no market data.`);
-  } else {
-    lines.push(
-      `📊 Based on ${p.compsUsed.length} recent sold listing${p.compsUsed.length === 1 ? "" : "s"} for "${p.query}": median ${money(p.median)} (typical range ${money(p.p25)}–${money(p.p75)}).`,
-    );
-    if (p.outliersDropped) lines.push(`Ignored ${p.outliersDropped} outlier${p.outliersDropped === 1 ? "" : "s"}.`);
-    if (p.soldLast30Days) lines.push(`${p.soldLast30Days} sold in the last 30 days.`);
-    if (p.confidence === "low") lines.push(`⚠️ Only ${p.compsUsed.length} comparable sales found: low confidence.`);
-    if (p.sourceNote.includes("converted")) lines.push("Some sold prices were in another currency and converted at an approximate rate.");
-    if (p.source === "cache") lines.push("(Using saved market data: the live lookup failed or was too slow.)");
-  }
-  lines.push(`Strategy ${STRATEGY_LABEL[p.strategy]} → start at ${money(p.startPrice)}.`);
-  if (p.clampedToMin) lines.push(`That's your minimum of ${money(p.minPrice)}; the market suggested less.`);
-  if (p.median != null && p.minPrice > p.median * 1.5)
-    lines.push(`⚠️ Your minimum is far above what this sells for (median ${money(p.median)}), so it's unlikely to sell. Use Edit price, or Cancel and start again if the minimum was a typo.`);
+  if (p.compsUsed.length === 0) return `I found no recent sold listings for "${p.query}", so I cannot suggest a price.`;
+  const n = p.compsUsed.length;
+  const lines = [
+    `Recent sold prices for "${p.query}": ${n} sale${n === 1 ? "" : "s"}${p.soldLast30Days ? `, ${p.soldLast30Days} in the last 30 days` : ""}.`,
+    `Most sold between ${money(whole(p.p25))} and ${money(whole(p.p75))}. Median ${money(whole(p.median))}.`,
+  ];
+  if (p.confidence === "low") lines.push(`Low confidence: only ${n} comparable sale${n === 1 ? "" : "s"}.`);
+  if (p.sourceNote.includes("converted")) lines.push("Some prices were in pounds and are converted at an approximate rate.");
+  if (p.source === "cache") lines.push("This is saved market data. The live lookup failed or was too slow.");
   return lines.join("\n");
 }

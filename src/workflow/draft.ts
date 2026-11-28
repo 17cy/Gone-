@@ -5,7 +5,8 @@ import { DRAFT_SYSTEM, EDIT_TEXT_SYSTEM } from "../llm/prompts.js";
 import { ListingDraft as DraftSchema, TextEdit, type ListingDraft } from "../llm/schemas.js";
 import type { Item } from "../types.js";
 import { deps } from "./deps.js";
-import { guard, transition } from "./machine.js";
+import { transition } from "./machine.js";
+import { confirmListPrice } from "./price.js";
 
 /** Trims a title to 80 chars on a word boundary. eBay rejects longer titles. */
 export function fitTitle(t: string): string {
@@ -32,7 +33,7 @@ export function draftInput(item: Item): string {
 export async function runDraft(itemId: string) {
   const { store, ui } = deps;
   let item = (await store.getItem(itemId))!;
-  const progress = await ui.progress(item.chatId, "Writing your listing…");
+  const progress = await ui.progress(item.chatId, "Writing your listing...");
   const out = await callStructured({
     label: "draft",
     schema: DraftSchema,
@@ -43,7 +44,7 @@ export async function runDraft(itemId: string) {
   const draft: ListingDraft = { ...out, title: fitTitle(out.title), price: item.startPrice ?? 0, format: "FIXED_PRICE" };
   item = await store.updateItem(itemId, { attributes: { draft } });
   await store.addEvent(itemId, "draft", { title: draft.title, price: draft.price });
-  await progress.done("📝 Draft ready. Here's the preview:");
+  await progress.done("Draft ready.");
   item = await transition(item, "AWAIT_APPROVAL");
   await sendPreview(item);
 }
@@ -53,12 +54,12 @@ export function previewText(item: Item): string {
   const specifics = d.item_specifics.map((s) => `${s.name}: ${s.value}`).join(" · ");
   const p = item.attributes.pricing;
   return [
-    `🏷️ ${d.title}`,
-    `💶 ${money(d.price)} Buy It Now   ·   your minimum ${money(item.minPrice)}`,
+    d.title,
+    `Price: ${money(d.price)}, Buy It Now. Your minimum: ${money(item.minPrice)}.`,
     p && p.compsUsed.length
-      ? `(market median ${money(p.median)} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? ", demo data" : ""})`
-      : "(no market data)",
-    `Condition: ${d.condition}   ·   Category: ${d.category_suggestion}`,
+      ? `Market median: ${money(p.median)} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? " (demo data)" : ""}.`
+      : "No market data.",
+    `Condition: ${d.condition}. Category: ${d.category_suggestion}.`,
     specifics ? `Specifics: ${specifics}` : "",
     "",
     d.description,
@@ -77,13 +78,13 @@ export async function sendPreview(item: Item) {
   await store.updateItem(item.id, { attributes: { previewMessageId: msgId } });
 }
 
-/** Edit price: must stay at or above the user's minimum. */
+/** Edit price (approval step): at or above the minimum, and within the market cap. */
 export async function editPrice(itemId: string, price: number): Promise<string | null> {
   const { store } = deps;
   const item = (await store.getItem(itemId))!;
-  if (item.minPrice != null && price < item.minPrice) {
-    return `That's below your minimum of ${money(item.minPrice)}. Send a higher price.`;
-  }
+  if (item.state !== "AWAIT_APPROVAL") return null;
+  const err = await confirmListPrice(item, price, item.minPrice ?? 0);
+  if (err) return err;
   const draft = item.attributes.draft;
   const updated = await store.updateItem(itemId, {
     startPrice: price,
@@ -91,13 +92,7 @@ export async function editPrice(itemId: string, price: number): Promise<string |
     attributes: { pending: null, ...(draft ? { draft: { ...draft, price } } : {}) },
   });
   await store.addEvent(itemId, "price_edit", { from: draft?.price ?? null, to: price });
-  if (updated.state === "PRICE") {
-    // No market data case: the user picked the price, continue to the draft.
-    await transition(updated, "DRAFT");
-    await guard(itemId, "draft", () => runDraft(itemId));
-  } else {
-    await sendPreview(updated);
-  }
+  await sendPreview(updated);
   return null;
 }
 
@@ -106,7 +101,7 @@ export async function editText(itemId: string, instruction: string) {
   const { store, ui } = deps;
   const item = (await store.getItem(itemId))!;
   const d = item.attributes.draft!;
-  const progress = await ui.progress(item.chatId, "Updating the text…");
+  const progress = await ui.progress(item.chatId, "Updating the text...");
   const out = await callStructured({
     label: "edit_text",
     schema: TextEdit,
@@ -117,6 +112,6 @@ export async function editText(itemId: string, instruction: string) {
   const draft = { ...d, title: fitTitle(out.title), description: out.description };
   const updated = await store.updateItem(itemId, { attributes: { draft, pending: null } });
   await store.addEvent(itemId, "text_edit", { instruction, title: draft.title });
-  await progress.done("✏️ Updated.");
+  await progress.done("Text updated.");
   await sendPreview(updated);
 }

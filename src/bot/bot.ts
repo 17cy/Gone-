@@ -1,11 +1,12 @@
 import { Bot, type Context } from "grammy";
 import { config, money } from "../config.js";
 import type { Item, Strategy } from "../types.js";
-import { answerQuestion, askFreeAnswer, parsePrice, setMinPrice, setStrategy } from "../workflow/clarify.js";
+import { answerQuestion, askFreeAnswer, parsePrice } from "../workflow/clarify.js";
 import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
 import { findUserItem, shortId, TERMINAL, transition } from "../workflow/machine.js";
+import { chooseSuggestion, setMinPrice, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
 import { registerDemoSeed } from "./demoSeed.js";
@@ -34,10 +35,6 @@ async function pendingItem(telegramId: number): Promise<Item | null> {
   return items.find((i) => i.attributes.pending && !TERMINAL.includes(i.state)) ?? null;
 }
 
-const STATE_ICON: Record<string, string> = {
-  INTAKE: "🔎", CLARIFY: "❓", PRICE: "📊", DRAFT: "📝", AWAIT_APPROVAL: "⏸️", PUBLISHING: "⏳",
-  LIVE: "🟢", SOLD: "💰", ENDED: "⏹️", CANCELLED: "✖️", FAILED: "⚠️",
-};
 const itemName = (i: Item) => i.attributes.draft?.title ?? i.attributes.intake?.product_name ?? "Untitled item";
 
 export function createBot() {
@@ -65,7 +62,7 @@ export function createBot() {
 
   bot.command("start", (ctx) =>
     ctx.reply(
-      "👋 I'm Gone! I sell your stuff on eBay for you.\nSend me a few photos of an item: I'll identify it, price it from recent sold listings, write the listing, and keep lowering the price on schedule (never below your minimum) until it sells.\nNothing goes live until you tap Approve. Send 2–5 photos to start, or /demo to see an example.",
+      "I'm Gone. I sell your things on eBay.\n\nSend 2 to 5 photos of an item. I identify it, show you what it sells for, write the listing, and lower the price over time until it sells, never below your minimum.\n\nNothing goes live until you tap Approve. Try /demo for an example.",
     ),
   );
 
@@ -74,7 +71,7 @@ export function createBot() {
     const items = (await deps.store.listItems(user.id)).slice(0, 20);
     if (!items.length) return ctx.reply("No items yet. Send photos to start.");
     const lines = items.map(
-      (i) => `${STATE_ICON[i.state] ?? ""} ${shortId(i.id)}  ${i.state}  ${money(i.currentPrice ?? i.startPrice)}  ${itemName(i).slice(0, 45)}`,
+      (i) => `${shortId(i.id)}  ${i.state}  ${money(i.currentPrice ?? i.startPrice)}  ${itemName(i).slice(0, 45)}`,
     );
     await ctx.reply(`${lines.join("\n")}\n\n/status <id> shows an item's timeline.`);
   });
@@ -88,8 +85,8 @@ export function createBot() {
     const lines = events.slice(-25).map((e) => `${e.createdAt.slice(5, 16).replace("T", " ")}  ${describeEvent(e.type, e.payload)}`);
     await ctx.reply(
       [
-        `${STATE_ICON[item.state] ?? ""} ${itemName(item)}`,
-        `State ${item.state} · price ${money(item.currentPrice ?? item.startPrice)} · floor ${money(item.minPrice)}`,
+        itemName(item),
+        `State: ${item.state}. Price: ${money(item.currentPrice ?? item.startPrice)}. Minimum: ${money(item.minPrice)}.`,
         item.listingUrl ? `Listing: ${item.listingUrl}${item.attributes.simulatedListing ? " (simulated)" : ""}` : "",
         item.nextCheckAt && item.state === "LIVE" ? `Next price check: ${item.nextCheckAt.slice(0, 16).replace("T", " ")} (item clock +${item.attributes.clockOffsetDays ?? 0}d)` : "",
         "",
@@ -122,18 +119,32 @@ export function createBot() {
     if (!q || item.attributes.answers?.[q.id] !== undefined) return; // stale button
     if (oiS === "x") return bg("free-answer", () => askFreeAnswer(itemId, qi));
     const answer = q.options[Number(oiS)];
-    await ctx.editMessageText(`❓ ${q.text}\n→ ${answer}`).catch(() => {});
+    await ctx.editMessageText(`${q.text}\nAnswer: ${answer}`).catch(() => {});
     bg("answer", () => answerQuestion(itemId, qi, answer));
   });
 
+  // ---- Price: suggestion tap, then minimum ----
   bot.callbackQuery(/^st:([\w-]+):(quick|balanced|max)$/, async (ctx) => {
     const [, itemId, strategy] = ctx.match;
     const item = await ownedItem(ctx, itemId);
     if (!item) return;
     await ctx.answerCallbackQuery();
-    if (item.state !== "CLARIFY" || item.strategy) return;
-    await ctx.editMessageText(`Strategy: ${strategy}`).catch(() => {});
-    bg("strategy", () => setStrategy(itemId, strategy as Strategy));
+    if (item.state !== "PRICE" || item.attributes.pending?.kind !== "choose_price") return; // stale button
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg("choose-price", () => chooseSuggestion(itemId, strategy as Strategy));
+  });
+
+  bot.callbackQuery(/^mn:([\w-]+):(\d+(?:\.\d+)?)$/, async (ctx) => {
+    const [, itemId, value] = ctx.match;
+    const item = await ownedItem(ctx, itemId);
+    if (!item) return;
+    await ctx.answerCallbackQuery();
+    if (item.state !== "PRICE" || item.attributes.pending?.kind !== "min_price") return; // stale button
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg("min", async () => {
+      const err = await setMinPrice(itemId, Number(value));
+      if (err) await ctx.reply(err);
+    });
   });
 
   // ---- Approval (the only path to publishing) ----
@@ -141,7 +152,7 @@ export function createBot() {
     const item = await ownedItem(ctx, ctx.match[1]);
     if (!item) return;
     if (item.state !== "AWAIT_APPROVAL") return ctx.answerCallbackQuery({ text: `Already ${item.state}` });
-    await ctx.answerCallbackQuery({ text: "Publishing…" });
+    await ctx.answerCallbackQuery({ text: "Publishing" });
     await ctx.editMessageReplyMarkup().catch(() => {});
     bg("publish", () => approveAndPublish(item));
   });
@@ -150,7 +161,7 @@ export function createBot() {
     const item = await ownedItem(ctx, ctx.match[1]);
     if (!item) return;
     if (item.state !== "AWAIT_APPROVAL") return ctx.answerCallbackQuery({ text: `Already ${item.state}` });
-    await ctx.answerCallbackQuery({ text: "Publishing to mock…" });
+    await ctx.answerCallbackQuery({ text: "Publishing to mock" });
     await ctx.editMessageReplyMarkup().catch(() => {});
     bg("publish-mock", () => approveAndPublish(item, { useMock: true }));
   });
@@ -161,7 +172,7 @@ export function createBot() {
     await ctx.answerCallbackQuery();
     if (item.state !== "AWAIT_APPROVAL") return;
     await deps.store.updateItem(item.id, { attributes: { pending: { kind: "edit_price" } } });
-    await ctx.reply(`Send the new price (your minimum is ${money(item.minPrice)}).`);
+    await ctx.reply(`Send the new price. Your minimum is ${money(item.minPrice)}.`);
   });
 
   bot.callbackQuery(/^et:([\w-]+)$/, async (ctx) => {
@@ -170,13 +181,13 @@ export function createBot() {
     await ctx.answerCallbackQuery();
     if (item.state !== "AWAIT_APPROVAL") return;
     await deps.store.updateItem(item.id, { attributes: { pending: { kind: "edit_text" } } });
-    await ctx.reply('What should change? e.g. "mention the charger is included" or "shorter title".');
+    await ctx.reply('What should change? For example: "mention the charger is included" or "shorter title".');
   });
 
   bot.callbackQuery(/^rt:([\w-]+)$/, async (ctx) => {
     const item = await ownedItem(ctx, ctx.match[1]);
     if (!item) return;
-    await ctx.answerCallbackQuery({ text: "Retrying…" });
+    await ctx.answerCallbackQuery({ text: "Retrying" });
     bg("retry", () => retryItem(item));
   });
 
@@ -204,14 +215,25 @@ export function createBot() {
         const qi = (item.attributes.questions ?? []).findIndex((q) => q.id === pending.questionId);
         return bg("answer", () => answerQuestion(item.id, qi, text));
       }
+      case "choose_price": {
+        const n = parsePrice(text);
+        if (n == null) return ctx.reply("Send just a number, for example 150.");
+        return bg("list-price", async () => {
+          const err = await typedListPrice(item.id, n);
+          if (err) await ctx.reply(err);
+        });
+      }
       case "min_price": {
         const n = parsePrice(text);
-        if (n == null) return ctx.reply("Please send just a number, e.g. 120.");
-        return bg("min", () => setMinPrice(item.id, n));
+        if (n == null) return ctx.reply("Send just a number, for example 120, or 0 for no minimum.");
+        return bg("min", async () => {
+          const err = await setMinPrice(item.id, n);
+          if (err) await ctx.reply(err);
+        });
       }
       case "edit_price": {
         const n = parsePrice(text);
-        if (n == null || n <= 0) return ctx.reply("Please send just a number, e.g. 149.");
+        if (n == null) return ctx.reply("Send just a number, for example 149.");
         return bg("edit-price", async () => {
           const err = await editPrice(item.id, n);
           if (err) await ctx.reply(err);
@@ -229,17 +251,17 @@ export function createBot() {
 function describeEvent(type: string, p: Record<string, unknown>): string {
   switch (type) {
     case "state":
-      return `→ ${p.to}${p.reason ? ` (${p.reason})` : ""}`;
+      return `state: ${p.to}${p.reason ? ` (${p.reason})` : ""}`;
     case "comps":
       return `comps: ${p.n} used, median ${money(p.median as number | null)} (${p.source})`;
     case "price_change":
-      return `price ${money(p.from as number)} → ${money(p.to as number)}${p.simulated ? " (simulated)" : ""}: ${p.reason ?? ""}`;
+      return `price ${money(p.from as number)} to ${money(p.to as number)}${p.simulated ? " (simulated)" : ""}: ${p.reason ?? ""}`;
     case "error":
       return `error in ${p.step}: ${String(p.message).slice(0, 80)}`;
     case "answer":
       return `answer: ${p.answer}`;
     case "simulated_offer":
-      return `offer ${money(p.amount as number)} (simulated) → ${p.recommendation}`;
+      return `offer ${money(p.amount as number)} (simulated), advice: ${p.recommendation}`;
     default:
       return type;
   }

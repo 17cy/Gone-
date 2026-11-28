@@ -12,13 +12,13 @@ export type OfferAdvice =
 /** Rules only, no LLM: the floor is never crossed. */
 export function adviseOffer(offer: number, current: number, floor: number): OfferAdvice {
   const acceptLine = Math.max(floor, current * 0.92);
-  if (offer >= acceptLine) return { action: "accept", reason: `It's within 8% of your asking price and above your floor.` };
+  if (offer >= acceptLine) return { action: "accept", reason: `It is within 8% of your asking price and above your minimum.` };
   if (offer >= floor) {
     const counter = Math.max(floor, Math.round((offer + current) / 2));
     if (counter <= offer) return { action: "accept", reason: "Countering wouldn't gain anything." };
-    return { action: "counter", counter, reason: `Above your floor; meeting halfway at ${money(counter)} keeps most of the value.` };
+    return { action: "counter", counter, reason: `It is above your minimum. Meeting halfway at ${money(counter)} keeps most of the value.` };
   }
-  return { action: "decline", reason: `It's below your floor of ${money(floor)}.` };
+  return { action: "decline", reason: `It is below your minimum of ${money(floor)}.` };
 }
 
 /** /simulate_offer: a fake buyer offer plus the agent's recommendation. */
@@ -32,7 +32,7 @@ export async function simulateOffer(item: Item, amount?: number) {
     advice.action === "accept" ? "Accept" : advice.action === "counter" ? `Counter at ${money(advice.counter)}` : "Decline";
   await deps.ui.send(
     item.chatId,
-    `🧪 (simulated) A buyer offered ${money(offer)} for "${item.attributes.draft?.title ?? "your item"}" (asking ${money(current)}).\nMy recommendation: ${rec}. ${advice.reason}`,
+    `Simulated: a buyer offered ${money(offer)} for "${item.attributes.draft?.title ?? "your item"}" (asking ${money(current)}).\nMy recommendation: ${rec}. ${advice.reason}`,
     offerKb(item.id, offer, advice.action === "counter" ? advice.counter : null),
   );
 }
@@ -43,16 +43,16 @@ export async function respondToOffer(item: Item, action: "accept" | "counter" | 
     return;
   }
   if (action !== "decline" && amount < (item.minPrice ?? 0)) {
-    await deps.ui.send(item.chatId, `${money(amount)} is below your floor, so I won't do that.`);
+    await deps.ui.send(item.chatId, `${money(amount)} is below your minimum, so I won't do that.`);
     return;
   }
   await deps.store.addEvent(item.id, "simulated_offer_response", { action, amount, simulated: true });
   if (action === "accept") {
     await transition(item, "SOLD", { currentPrice: amount, nextCheckAt: null }, { simulated: true });
-    await deps.ui.send(item.chatId, `🤝 (simulated) Offer accepted: sold for ${money(amount)}. Repricing stopped.`);
+    await deps.ui.send(item.chatId, `Simulated: offer accepted, sold for ${money(amount)}. Repricing stopped.`);
   } else if (action === "counter") {
-    await deps.ui.send(item.chatId, `↩️ (simulated) Counter-offer of ${money(amount)} sent to the buyer.`);
+    await deps.ui.send(item.chatId, `Simulated: counter-offer of ${money(amount)} sent to the buyer.`);
   } else {
-    await deps.ui.send(item.chatId, `❌ (simulated) Offer declined. The listing stays at ${money(item.currentPrice)}.`);
+    await deps.ui.send(item.chatId, `Simulated: offer declined. The price stays at ${money(item.currentPrice)}.`);
   }
 }

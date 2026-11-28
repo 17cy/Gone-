@@ -14,7 +14,7 @@ const DEMO_SOLD = [112, 118, 125, 109, 121, 130, 115, 119, 124, 117, 122, 45];
 
 export function registerDemoSeed(bot: Bot) {
   bot.command("demo", async (ctx) => {
-    await ctx.reply("🧪 Demo item loaded (demo data, no photos). Here's the listing Gone! drafted:");
+    await ctx.reply("Demo item loaded (demo data, no photos). This is the listing I drafted:");
     const item = await seedDemoItem(ctx.from!.id, ctx.chat!.id);
     await sendPreview(item);
   });

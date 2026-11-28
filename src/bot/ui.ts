@@ -28,9 +28,9 @@ export class Ui {
   /** A "working on it" message that is later edited into the result. */
   async progress(chatId: number, text: string): Promise<Progress> {
     await this.api.sendChatAction(chatId, "typing").catch(() => {});
-    const id = await this.send(chatId, `⏳ ${text}`);
+    const id = await this.send(chatId, text);
     return {
-      update: (t) => this.edit(chatId, id, `⏳ ${t}`),
+      update: (t) => this.edit(chatId, id, t),
       done: (t, kb) => this.edit(chatId, id, t, kb),
     };
   }

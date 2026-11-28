@@ -14,7 +14,7 @@ export async function startItem(chatId: number, telegramUserId: number, fileIds:
   await store.addEvent(item.id, "created", { photos: fileIds.length });
 
   await guard(item.id, "intake", async () => {
-    const progress = await ui.progress(chatId, `Got ${fileIds.length} photo(s). Looking at them…`);
+    const progress = await ui.progress(chatId, `Got ${fileIds.length} photo(s). Looking at them...`);
     const photoPaths: string[] = [];
     const photoUrls: string[] = [];
     for (const [i, fid] of fileIds.entries()) {
@@ -69,7 +69,7 @@ export function intakeSummary(i: IntakeResult): string {
     .filter(([, v]) => v < 0.6)
     .map(([k]) => k);
   const lines = [
-    `🔎 I think this is: ${i.product_name}${i.category ? ` (${i.category})` : ""}`,
+    `I think this is: ${i.product_name}${i.category ? ` (${i.category})` : ""}`,
     `Condition from photos: ${i.condition}`,
   ];
   if (i.defects.length) lines.push(`Defects I can see: ${i.defects.join(", ")}`);

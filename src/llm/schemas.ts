@@ -62,6 +62,6 @@ export type TextEdit = z.infer<typeof TextEdit>;
 export const TractionDecision = z.object({
   action: z.enum(["lower_price", "rewrite_title"]),
   new_title: z.string().nullable().describe("Only when action is rewrite_title; max 80 characters"),
-  reason: z.string().describe("One sentence for the seller"),
+  reason: z.string().describe("One plain sentence for the seller, no emojis"),
 });
 export type TractionDecision = z.infer<typeof TractionDecision>;

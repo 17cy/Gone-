@@ -47,7 +47,7 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
   item = await transition(item, "PUBLISHING");
   const progress = await ui.progress(
     item.chatId,
-    market.name === "mock" ? "Publishing (mock)…" : `Filling in the eBay form in Chrome${config.DRY_RUN ? " (dry run: I'll stop before listing)" : ""}…`,
+    market.name === "mock" ? "Publishing to the mock marketplace..." : `Filling in the eBay form in Chrome${config.DRY_RUN ? " (dry run, I stop before listing)" : ""}...`,
   );
 
   try {
@@ -68,11 +68,11 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
     if (res.screenshotPath) await ui.sendPhoto(item.chatId, res.screenshotPath, "eBay review page (dry run, not listed)").catch(() => {});
     const head = res.simulated
       ? market.name === "mock"
-        ? `✅ Published to the mock marketplace (simulated, not on eBay).`
-        : `🧪 Dry run done: the eBay form is filled and stopped on the review page. Nothing was listed.`
-      : `✅ Live on eBay: ${res.url}`;
+        ? `Published to the mock marketplace. This is simulated, not on eBay.`
+        : `Dry run done. I filled the eBay form and stopped before listing. Nothing is on eBay.`
+      : `Live on eBay: ${res.url}`;
     await progress.done(
-      `${head}\nPrice ${money(draft.price)}, floor ${money(item.minPrice)}. I'll check on it and lower the price on schedule, never below your floor.${res.simulated ? "\nRepricing for this item is simulated." : ""}`,
+      `${head}\nPrice ${money(draft.price)}, minimum ${money(item.minPrice)}. I check it on a schedule and lower the price if it does not sell, never below your minimum.${res.simulated ? "\nRepricing for this item is simulated." : ""}`,
       liveKb(item.id, res.simulated ? null : res.url),
     );
   } catch (e) {
@@ -83,10 +83,10 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
     if (shot) await ui.sendPhoto(item.chatId, shot, "Where it stopped").catch(() => {});
     const text =
       e instanceof LoggedOutError
-        ? "🔒 eBay is logged out in the automation Chrome window. Please log in there yourself, then tap Retry. I paused and didn't publish anything."
+        ? "eBay is logged out in the automation Chrome window. Log in there yourself, then tap Retry eBay. Nothing was published."
         : e instanceof UnsupportedCategoryError
-          ? `⛔ ${msg}`
-          : `⚠️ Publishing failed: ${msg}\nNothing was listed. You can retry, or publish to the mock marketplace for the demo.`;
+          ? msg
+          : `Publishing failed: ${msg}\nNothing was listed. Retry, or publish to the mock marketplace for the demo.`;
     await progress.done(text, publishFailedKb(item.id));
   }
 }
