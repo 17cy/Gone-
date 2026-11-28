@@ -32,11 +32,7 @@ export function deliveryLine(delivery: Delivery | undefined, cost = config.POSTA
 
 export async function askDelivery(item: Item) {
   await deps.store.updateItem(item.id, { attributes: { pending: { kind: "delivery" } } });
-  await deps.ui.send(
-    item.chatId,
-    `How should the buyer get it?\nPosting is by Economy SDS Courier (1 to 3 working days), and the buyer pays ${money(config.POSTAGE_COST)} postage.`,
-    deliveryKb(item.id),
-  );
+  await deps.ui.send(item.chatId, "How should the buyer get it?", deliveryKb(item.id));
 }
 
 /** The seller tapped a delivery option: save it and write the draft. */
