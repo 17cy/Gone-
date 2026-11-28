@@ -146,25 +146,32 @@ export class EbayBrowserClient implements MarketplaceClient {
       await shot("search");
 
       // 3. Skip catalogue match / pick suggested category / pick condition, until the form opens
+      // One check for everything that can be on screen, a few times a second, instead of waiting
+      // for each possibility in turn (that cost up to ~8 s per page).
       let conditionChosen = false;
-      for (let i = 0; i < 4 && !(await this.find(page, S.listingForm, 1500)); i++) {
+      for (let i = 0; i < 6; i++) {
         await this.assertLoggedIn(page, shot);
+        const t0 = Date.now();
+        const state = await this.prelistState(page, draft.condition);
+        console.log(`[ebay] page ${i}: ${state ?? "unknown"} (seen after ${Date.now() - t0} ms)`);
+        if (state === "form" || state === null) break; // null: the form check below reports it
         // The category dialog first: it covers the page, so links behind it can't be clicked.
-        if (await this.pickCategory(page, draft)) {
+        if (state === "category" && (await this.pickCategory(page, draft, 500))) {
           await shot(`category-${i}`);
           continue;
         }
-        const noMatch = await this.find(page, S.continueWithoutMatch, 1500);
-        if (noMatch) {
-          await noMatch.click();
-          await pause();
-          await shot(`no-match-${i}`);
-          continue;
+        if (state === "nomatch") {
+          const noMatch = await this.find(page, S.continueWithoutMatch, 0);
+          if (noMatch) {
+            await noMatch.click();
+            await pause();
+            await shot(`no-match-${i}`);
+            continue;
+          }
         }
-        const cond = await this.pickCondition(page, draft.condition);
-        conditionChosen ||= cond;
-        if (!cond) {
-          const cat = await this.find(page, S.firstCategorySuggestion, 1000);
+        if (state === "condition") conditionChosen ||= await this.pickCondition(page, draft.condition, 0);
+        else {
+          const cat = await this.find(page, S.firstCategorySuggestion, 0);
           if (cat) await cat.check().catch(() => cat.click());
         }
         await pause();
@@ -282,9 +289,42 @@ export class EbayBrowserClient implements MarketplaceClient {
     });
   }
 
-  private async pickCondition(page: Page, condition: string): Promise<boolean> {
+  /**
+   * What the page between the search and the form is showing, checked all at once until one
+   * appears: the listing form, the category dialog, "continue without match", condition
+   * choices, or just a Continue button. Null if none shows up.
+   */
+  private async prelistState(page: Page, condition: string, timeout = 10_000): Promise<"form" | "category" | "nomatch" | "condition" | "continue" | null> {
+    const dialog = () => page.getByRole("dialog").filter({ hasText: /suggested/i }).filter({ hasText: /categor/i }).first();
+    const visible = async (cands: Candidate[]) => {
+      for (const c of cands) if (await c(page).first().isVisible().catch(() => false)) return true;
+      return false;
+    };
+    const condCands = (CONDITION_LABELS[condition] ?? CONDITION_LABELS.good).flatMap((re) => S.conditionOption(re));
+    const deadline = Date.now() + timeout;
+    let settled = false;
+    do {
+      if (await dialog().isVisible().catch(() => false)) return "category";
+      if (await visible(S.listingForm)) return "form";
+      let found: "nomatch" | "condition" | "continue" | null = null;
+      if (await visible(S.continueWithoutMatch)) found = "nomatch";
+      else if (await visible(condCands)) found = "condition";
+      else if (await visible(S.continueButton)) found = "continue";
+      if (found) {
+        // The category dialog can open a moment after the page: look once more before acting.
+        if (settled) return found;
+        settled = true;
+        await page.waitForTimeout(350);
+        continue;
+      }
+      await page.waitForTimeout(200);
+    } while (Date.now() < deadline);
+    return null;
+  }
+
+  private async pickCondition(page: Page, condition: string, timeout = 700): Promise<boolean> {
     for (const re of CONDITION_LABELS[condition] ?? CONDITION_LABELS.good) {
-      const opt = await this.find(page, S.conditionOption(re), 700);
+      const opt = await this.find(page, S.conditionOption(re), timeout);
       if (opt) {
         await opt.click().catch(() => {});
         await pause();
@@ -299,10 +339,10 @@ export class EbayBrowserClient implements MarketplaceClient {
    * closest to the draft's category and title, avoiding "Accessories"/"Parts"/"Other" unless
    * the item is one, then presses Done. Returns false if the dialog isn't open.
    */
-  private async pickCategory(page: Page, draft: PublishInput["draft"]): Promise<boolean> {
+  private async pickCategory(page: Page, draft: PublishInput["draft"], timeout = 2500): Promise<boolean> {
     const dialog = page.getByRole("dialog").filter({ hasText: /suggested/i }).filter({ hasText: /categor/i }).first();
     // The dialog can take a moment to open after the search.
-    if (!(await dialog.waitFor({ state: "visible", timeout: 2500 }).then(() => true).catch(() => false))) return false;
+    if (!(await dialog.waitFor({ state: "visible", timeout }).then(() => true).catch(() => false))) return false;
     const cards = dialog.locator(".category-picker__suggested-section button");
     const rows = (await cards.count().catch(() => 0)) ? cards : dialog.getByText(/ > /);
     const texts = (await rows.allTextContents().catch(() => [])).map((t) => t.trim());
