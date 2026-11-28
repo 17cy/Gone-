@@ -37,6 +37,7 @@ export async function seedDemoItem(telegramId: number, chatId: number) {
     const pick = (q: number) => sorted[Math.round((sorted.length - 1) * q)];
     const pricing: PricingResult = {
       query: "sony wh-1000xm4",
+      condition: "like new",
       currency: "EUR",
       source: "cache",
       sourceNote: "Demo data",

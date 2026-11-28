@@ -43,6 +43,24 @@ const high = await priceItem({ store, query: "iPhone 13 128GB", condition: "good
 assert.equal(high.startPrice, 400);
 assert.ok(high.clampedToMin);
 
+// Exact model and similar condition (titles taken from real ebay.co.uk sales).
+const { isSameProduct } = await import("../src/pricing/index.js");
+const { matchesCondition } = await import("../src/pricing/math.js");
+const q15 = "Apple iPhone 15 128GB";
+assert.ok(isSameProduct("iPhone 15 Black 128GB Genuine Unlocked", q15, "Apple"), "brand may be missing");
+assert.ok(isSameProduct("Apple iPhone 15 - 128 GB Unlocked", q15, "Apple"), "'128 GB' counts as 128GB");
+assert.ok(!isSameProduct("Apple iPhone 13 128GB Unlocked", q15, "Apple"), "other model");
+assert.ok(!isSameProduct("Apple iPhone 15 Pro 128GB", q15, "Apple"), "other variant");
+assert.ok(!isSameProduct("Apple iPhone 15 - 128GB 256GB 512GB - All Colours", q15, "Apple"), "multi-variant shop listing");
+assert.ok(!isSameProduct("Apple iPhone 15 Black Bar Smartphone", q15, "Apple"), "storage not stated");
+const used = { condition: "Pre-owned", title: "Apple iPhone 15 128GB Black" };
+assert.ok(matchesCondition(used, "like new") && matchesCondition(used, "good"));
+assert.ok(!matchesCondition({ condition: "Excellent - Refurbished", title: "Apple iPhone 15 128GB" }, "like new"), "refurbished is not used");
+assert.ok(!matchesCondition({ condition: "Opened – never used", title: "Apple iPhone 15 128GB" }, "like new"), "unused is not used");
+assert.ok(!matchesCondition({ condition: "Pre-owned", title: "Apple iPhone 15 128GB Cracked Back Glass" }, "good"), "damaged is not good");
+assert.ok(matchesCondition({ condition: "Pre-owned", title: "Apple iPhone 15 128GB Cracked Back Glass" }, "poor"));
+assert.ok(matchesCondition({ condition: "Opened – never used", title: "Apple iPhone 15 128GB" }, "new"));
+
 fs.rmSync(file, { force: true });
 console.log("\nselftest: price math OK");
 process.exit(0);

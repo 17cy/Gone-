@@ -12,6 +12,8 @@ export interface Comp {
 
 export interface PricingResult {
   query: string;
+  /** Our item's condition; only sales in a similar condition are used. */
+  condition: string;
   currency: string;
   source: "live" | "cache" | "none";
   sourceNote: string;
@@ -51,18 +53,30 @@ export function dropOutliers<T extends { price: number }>(xs: T[]): { kept: T[];
   return { kept, dropped: xs.length - kept.length };
 }
 
-/**
- * Scraped eBay conditions are coarse ("New", "Pre-owned", "Opened – never used", "For parts").
- * Match new against new, parts/not working against poor, and everything used against the rest.
- */
-function matchesCondition(compCondition: string | null, ours: string): boolean {
-  if (!compCondition) return true;
-  const c = compCondition.toLowerCase();
-  const isParts = c.includes("parts") || c.includes("not working") || c.includes("faulty");
-  const isNew = !isParts && /\bnew\b/.test(c) && !c.includes("pre-owned") && !c.includes("used") && !c.includes("open");
-  if (ours === "new") return isNew;
-  if (ours === "poor") return isParts || !isNew;
-  return !isNew && !isParts;
+type Group = "new" | "used" | "refurbished" | "parts";
+
+/** What a sold listing was, from eBay's condition and the title. */
+function compGroup(c: { condition: string | null; title: string }): Group {
+  const cond = (c.condition ?? "").toLowerCase();
+  const title = c.title.toLowerCase();
+  if (/parts|not working|faulty/.test(cond) || /for parts|spares|not working|faulty|broken|crack|smashed|damaged|icloud lock|blacklist/.test(title)) return "parts";
+  if (/refurb/.test(cond) || /refurb/.test(title)) return "refurbished";
+  if (/never used|open box|new other/.test(cond) || (/\bnew\b/.test(cond) && !/pre-owned|used/.test(cond))) return "new";
+  return "used";
+}
+
+/** Which sold listings are comparable to our condition. */
+const OURS: Record<string, Group> = { new: "new", "like new": "used", good: "used", fair: "used", poor: "parts" };
+
+/** "used", "new" or "for parts or damaged": shown to the seller. */
+export function conditionGroup(ours: string): string {
+  const g = OURS[ours] ?? "used";
+  return g === "parts" ? "for parts or damaged" : g;
+}
+
+/** Similar condition only: new with new, used with plain pre-owned, poor with parts/damaged. */
+export function matchesCondition(c: { condition: string | null; title: string }, ours: string): boolean {
+  return compGroup(c) === (OURS[ours] ?? "used");
 }
 
 /** Nice listing price: whole units, ending in 9 for >= 20 (e.g. 249), halves below. */
@@ -87,14 +101,9 @@ export function priceFromComps(args: {
   const now = args.now ?? new Date();
   const valid = args.comps.filter((c) => Number.isFinite(c.price) && c.price > 0);
 
-  // Condition filter only if it leaves enough data.
-  let pool = valid;
-  let conditionFiltered = false;
-  const byCond = valid.filter((c) => matchesCondition(c.condition, args.condition));
-  if (byCond.length >= 5 && byCond.length < valid.length) {
-    pool = byCond;
-    conditionFiltered = true;
-  }
+  // Similar condition only, even if that leaves little data (confidence then says so).
+  const pool = valid.filter((c) => matchesCondition(c, args.condition));
+  const conditionFiltered = pool.length < valid.length;
 
   const { kept, dropped } = dropOutliers(pool);
   const sorted = kept.map((c) => c.price).sort((a, b) => a - b);
@@ -119,6 +128,7 @@ export function priceFromComps(args: {
 
   return {
     query: args.query,
+    condition: args.condition,
     currency: args.currency,
     source: args.source,
     sourceNote: args.sourceNote,

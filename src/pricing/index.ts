@@ -3,7 +3,7 @@ import type { IntakeResult } from "../llm/schemas.js";
 import type { Store } from "../store/types.js";
 import type { Strategy } from "../types.js";
 import { convert, getComps } from "./comps.js";
-import { priceFromComps, type PricingResult } from "./math.js";
+import { conditionGroup, priceFromComps, type PricingResult } from "./math.js";
 
 const SPEC_KEYS = /storage|capacity|size|memory|ram|edition|gen|generation/i;
 /** Only compact, searchable spec tokens: "128GB", "1TB", "16GB", "13-inch", "M2", "2nd gen". */
@@ -40,22 +40,40 @@ export function buildQuery(intake: IntakeResult | undefined, answers: Record<str
 /** Words that mean a different variant or not the item itself, unless the query has them too. */
 const VARIANT_WORDS = ["pro", "max", "plus", "mini", "ultra", "lite", "case", "cover", "screen protector", "box only", "empty box", "charger only", "replacement", "housing"];
 
-export function isSameProduct(title: string, query: string): boolean {
-  const t = ` ${title.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  const q = ` ${query.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  return !VARIANT_WORDS.some((w) => t.includes(` ${w} `) && !q.includes(` ${w} `));
+/** Shop listings that cover many variants ("All Colours", "All Storage Sizes"): not one exact model. */
+const MULTI_VARIANT = /\ball\s+(storage|sizes|capacities|colou?rs|models|grades)\b/i;
+const STORAGE = /(\d+)\s?(gb|tb)\b/gi;
+
+const words = (s: string) => ` ${s.toLowerCase().replace(/(\d+)\s+(gb|tb)\b/g, "$1$2").replace(/[^a-z0-9]+/g, " ")} `;
+
+/**
+ * Exact model only: every word of the query (model, number, storage) is in the title. The brand
+ * may be missing from titles. No other variants (pro/max/...), no accessories, and no listing
+ * that sells several storage sizes or "all colours" at once.
+ */
+export function isSameProduct(title: string, query: string, brand?: string | null): boolean {
+  const t = words(title);
+  const q = words(query);
+  if (VARIANT_WORDS.some((w) => t.includes(` ${w} `) && !q.includes(` ${w} `))) return false;
+  const skip = brand ? words(brand).trim() : "";
+  const required = q.trim().split(" ").filter((w) => w && w !== skip);
+  if (!required.every((w) => t.includes(` ${w} `))) return false;
+  if (MULTI_VARIANT.test(title)) return false;
+  const sizes = new Set([...title.matchAll(STORAGE)].map((m) => `${m[1]}${m[2]}`.toLowerCase()));
+  return sizes.size <= 1;
 }
 
 export async function priceItem(args: {
   store: Store;
   query: string;
+  brand?: string | null;
   condition: string;
   strategy: Strategy;
   minPrice: number;
 }): Promise<PricingResult> {
   const currency = currencyFor(config.EBAY_SITE);
   const { comps: raw, source, note } = await getComps(args.store, args.query);
-  const comps = raw.filter((c) => isSameProduct(c.title, args.query));
+  const comps = raw.filter((c) => isSameProduct(c.title, args.query, args.brand));
   const converted = comps.map((c) => ({ ...c, price: Math.round(convert(c.price, c.currency, currency) * 100) / 100, currency }));
   const fx = comps.some((c) => c.currency !== currency) ? " Prices in other currencies converted at an approximate rate." : "";
   return priceFromComps({
@@ -74,11 +92,13 @@ const whole = (n: number | null) => (n == null ? null : Math.round(n));
 
 /** Honest market summary for Telegram. Suggestions and the minimum come after it. */
 export function pricingSummary(p: PricingResult): string {
-  if (p.compsUsed.length === 0) return `I found no recent sold listings for "${p.query}", so I cannot suggest a price.`;
+  if (p.compsUsed.length === 0)
+    return `I found no recent sales of "${p.query}" in ${conditionGroup(p.condition)} condition, so I cannot suggest a price.`;
   const n = p.compsUsed.length;
   const lines = [
     `Recent sold prices for "${p.query}": ${n} sale${n === 1 ? "" : "s"}${p.soldLast30Days ? `, ${p.soldLast30Days} in the last 30 days` : ""}.`,
     `Most sold between ${money(whole(p.p25))} and ${money(whole(p.p75))}. Median ${money(whole(p.median))}.`,
+    `Only sales of this exact model in ${conditionGroup(p.condition)} condition are counted.`,
   ];
   if (p.confidence === "low") lines.push(`Low confidence: only ${n} comparable sale${n === 1 ? "" : "s"}.`);
   if (p.source === "cache") lines.push("This is saved market data. The live lookup failed or was too slow.");
