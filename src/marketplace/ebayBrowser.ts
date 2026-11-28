@@ -162,19 +162,32 @@ export class EbayBrowserClient implements MarketplaceClient {
       // 5. Title
       await this.type(await this.need(page, S.title, "the title field", shot), draft.title);
 
-      // 6. Item specifics (best effort: fill those that are plain text/combobox fields)
+      // 6. Item specifics. eBay's "List faster" box offers specifics read from the title: accept them all.
+      const selectAll = await this.find(page, S.specificsSelectAll, 1500);
+      if (selectAll) {
+        await selectAll.click().catch(() => {});
+        await pause(800, 1500);
+      }
+      // Then best effort on plain text fields only; a field we can't handle never stops the run.
       for (const spec of draft.item_specifics.slice(0, 12)) {
-        const field = await this.find(page, S.specific(spec.name), 800);
-        if (!field) continue;
-        const tag = await field.evaluate((el) => el.tagName.toLowerCase()).catch(() => "");
-        if (tag !== "input" && tag !== "textarea") continue;
-        await this.type(field, spec.value);
-        await field.press("Escape").catch(() => {});
+        try {
+          const field = await this.find(page, S.specific(spec.name), 800);
+          if (!field) continue;
+          const info = await field.evaluate((el) => ({ tag: el.tagName.toLowerCase(), type: (el as HTMLInputElement).type ?? "" })).catch(() => null);
+          if (!info || (info.tag !== "input" && info.tag !== "textarea")) continue;
+          if (info.tag === "input" && !["text", "search", ""].includes(info.type)) continue;
+          if (await field.inputValue().catch(() => "")) continue; // already filled (e.g. by Select all)
+          await this.type(field, spec.value);
+          await field.press("Escape").catch(() => {});
+        } catch (e) {
+          console.warn(`[ebay] skipped item specific "${spec.name}": ${e instanceof Error ? e.message.split("\n")[0] : e}`);
+        }
       }
       await shot("specifics");
 
       // 7. Condition on the form (if it wasn't asked before)
       await this.pickCondition(page, draft.condition);
+      await this.closeConditionDialog(page, draft.condition);
 
       // 8. Description
       const desc = await this.need(page, S.description, "the description editor", shot);
@@ -189,13 +202,17 @@ export class EbayBrowserClient implements MarketplaceClient {
 
       // 9. Format: Buy It Now
       const fmt = await this.find(page, S.formatSelect, 1500);
-      if (fmt) {
+      const fmtText = fmt
+        ? await fmt.evaluate((el) => (el as HTMLSelectElement).selectedOptions?.[0]?.textContent ?? el.textContent ?? "").catch(() => "")
+        : "";
+      if (fmt && !/buy it now/i.test(fmtText)) {
         const tag = await fmt.evaluate((el) => el.tagName.toLowerCase()).catch(() => "");
         if (tag === "select") await fmt.selectOption({ label: "Buy It Now" }).catch(() => {});
         else {
           await fmt.click().catch(() => {});
           const bin = await this.find(page, S.formatBuyItNow, 1500);
           if (bin) await bin.click();
+          else await page.keyboard.press("Escape").catch(() => {}); // never leave the menu open over the price
         }
         await pause();
       }
@@ -244,6 +261,27 @@ export class EbayBrowserClient implements MarketplaceClient {
       }
     }
     return false;
+  }
+
+  /**
+   * On the listing form, clicking the condition opens an "Item condition" dialog that blocks
+   * the rest of the page. Pick our condition inside it, then press Done (Escape as fallback).
+   */
+  private async closeConditionDialog(page: Page, condition: string) {
+    const dialog = page.getByRole("dialog").filter({ hasText: /item condition/i }).first();
+    if (!(await dialog.isVisible().catch(() => false))) return;
+    for (const re of CONDITION_LABELS[condition] ?? CONDITION_LABELS.good) {
+      const radio = dialog.getByRole("radio", { name: re }).first();
+      if (await radio.isVisible().catch(() => false)) {
+        await radio.check().catch(() => radio.click().catch(() => {}));
+        break;
+      }
+    }
+    await pause();
+    await dialog.getByRole("button", { name: /^done$/i }).first().click({ timeout: 3000 }).catch(() => {});
+    await pause();
+    if (await dialog.isVisible().catch(() => false)) await page.keyboard.press("Escape").catch(() => {});
+    await pause();
   }
 
   async revisePrice(listingId: string, newPrice: number): Promise<ReviseResult> {

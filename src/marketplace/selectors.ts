@@ -78,9 +78,17 @@ export const S = {
 
   /** Item specific by its name: text input, combobox or a button opening a menu. */
   specific: (name: string): Candidate[] => {
-    const re = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
+    // Exact name: "Brand" must not match the "Brand: Apple" checkbox in the List faster box.
+    const re = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i");
     return [(p) => p.getByRole("textbox", { name: re }), (p) => p.getByRole("combobox", { name: re }), (p) => p.getByLabel(re)];
   },
+
+  /** "Select all" in eBay's "List faster" box: accepts the specifics eBay read from the title. */
+  specificsSelectAll: [
+    (p) => p.getByRole("button", { name: /^select all$/i }),
+    (p) => p.getByRole("link", { name: /^select all$/i }),
+    (p) => p.getByText(/^select all$/i),
+  ] as Candidate[],
 
   description: [
     (p) => p.frameLocator("iframe[title*='escription'], iframe#se-rte-frame__summary, iframe[id*='description']").locator("body"),
@@ -108,7 +116,7 @@ export const S = {
   ] as Candidate[],
 
   listIt: [
-    (p) => p.getByRole("button", { name: /^list it$|^list item$|^list now$/i }),
+    (p) => p.getByRole("button", { name: /^list it$|^list item$|^list now$|^list with displayed fees$|^list for free$/i }),
   ] as Candidate[],
 
   reviseSave: [
