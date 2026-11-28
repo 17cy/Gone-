@@ -62,7 +62,7 @@ export function createBot() {
 
   bot.command("start", (ctx) =>
     ctx.reply(
-      "I'm Gone. I sell your things on eBay.\n\nSend 2 to 5 photos of an item. I identify it, show you what it sells for, write the listing, and lower the price over time until it sells, never below your minimum.\n\nNothing goes live until you tap Approve. Try /demo for an example.",
+      "I'm Gone. I sell your old stuff on eBay for you.\n\nSend 2 to 5 photos of what you're letting go. I'll ask a few quick questions, and the rest is on me.\n\nYou always get the final say before anything goes live. Try /demo to see how it works.",
     ),
   );
 
