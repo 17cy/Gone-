@@ -1,15 +1,283 @@
-import type { ListingStatus, MarketplaceClient, PublishResult, ReviseResult } from "./types.js";
-import { MarketplaceError } from "./types.js";
+import fs from "node:fs";
+import path from "node:path";
+import { chromium, type Browser, type Locator, type Page } from "playwright-core";
+import { config } from "../config.js";
+import { CONDITION_LABELS, S, SIGNIN_URL, SUPPORTED_CATEGORY, URLS, type Candidate } from "./selectors.js";
+import {
+  LoggedOutError,
+  MarketplaceError,
+  UnsupportedCategoryError,
+  type ListingStatus,
+  type MarketplaceClient,
+  type PublishInput,
+  type PublishResult,
+  type ReviseResult,
+} from "./types.js";
 
-/** Placeholder until step 6. */
+const pause = (min = 300, max = 1200) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+
+/**
+ * Real eBay via Playwright over CDP, attached to a Chrome you started (`pnpm chrome`) and logged
+ * into yourself. No login automation, no stealth plugins. One tab, one action at a time,
+ * human pacing, a screenshot per step in ./debug. DRY_RUN stops before the final button.
+ */
 export class EbayBrowserClient implements MarketplaceClient {
   readonly name = "ebay-browser";
-  async publish(): Promise<PublishResult> {
-    throw new MarketplaceError("The eBay browser client isn't built yet. Use MARKETPLACE_MODE=mock.");
+  private busy = false;
+
+  private async withPage<T>(label: string, fn: (page: Page, shot: (name: string) => Promise<string>) => Promise<T>): Promise<T> {
+    if (this.busy) throw new MarketplaceError("The browser is busy with another eBay action; try again in a minute.");
+    this.busy = true;
+    let browser: Browser | null = null;
+    const dir = path.join("debug", `${new Date().toISOString().replace(/[:.]/g, "-")}-${label}`);
+    fs.mkdirSync(dir, { recursive: true });
+    let n = 0;
+    let page: Page | null = null;
+    const shot = async (name: string) => {
+      const file = path.join(dir, `${String(++n).padStart(2, "0")}-${name}.png`);
+      await page?.screenshot({ path: file, fullPage: true }).catch(() => page?.screenshot({ path: file }).catch(() => {}));
+      return file;
+    };
+    try {
+      try {
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${config.CDP_PORT}`, { timeout: 8000 });
+      } catch {
+        throw new MarketplaceError(`Can't reach Chrome on port ${config.CDP_PORT}. Start it with "pnpm chrome" and log in to eBay there.`);
+      }
+      const context = browser.contexts()[0] ?? (await browser.newContext());
+      page = await context.newPage();
+      page.setDefaultTimeout(15_000);
+      return await fn(page, shot);
+    } catch (e) {
+      if (e instanceof LoggedOutError || e instanceof MarketplaceError || e instanceof UnsupportedCategoryError) throw e;
+      const file = await shot("error");
+      throw new MarketplaceError(e instanceof Error ? e.message.split("\n")[0] : String(e), file);
+    } finally {
+      // Close only our tab; leave the user's Chrome and session running.
+      await page?.close().catch(() => {});
+      this.busy = false;
+    }
   }
-  async revisePrice(): Promise<ReviseResult> {
-    throw new MarketplaceError("Not built yet");
+
+  /** First visible candidate, or null. */
+  private async find(page: Page, candidates: Candidate[], timeout = 6000): Promise<Locator | null> {
+    const deadline = Date.now() + timeout;
+    do {
+      for (const c of candidates) {
+        const loc = c(page).first();
+        if (await loc.isVisible().catch(() => false)) return loc;
+      }
+      await page.waitForTimeout(300);
+    } while (Date.now() < deadline);
+    return null;
   }
+
+  private async need(page: Page, candidates: Candidate[], what: string, shot: (n: string) => Promise<string>, timeout = 8000) {
+    const loc = await this.find(page, candidates, timeout);
+    if (!loc) throw new MarketplaceError(`Couldn't find ${what} on the eBay page (layout may have changed).`, await shot(`missing-${what.replace(/\W+/g, "-")}`));
+    return loc;
+  }
+
+  /**
+   * Stops (and the bot pauses) on anything that looks like a sign-in page or a page off eBay.
+   * We never click anything on such a page: login, 2FA and captchas are for the user only.
+   */
+  private async assertLoggedIn(page: Page, shot: (n: string) => Promise<string>) {
+    const host = new URL(page.url()).hostname;
+    const onEbay = host === `www.${config.EBAY_SITE}` || host.endsWith(`.${config.EBAY_SITE}`) || host === config.EBAY_SITE;
+    if (!onEbay || SIGNIN_URL.test(page.url()) || (await this.find(page, S.signInMarker, 1200))) {
+      throw new LoggedOutError(await shot("logged-out"));
+    }
+  }
+
+  private async type(loc: Locator, text: string) {
+    await loc.click();
+    await pause(200, 500);
+    await loc.fill(text);
+    await pause();
+  }
+
+  async publish(input: PublishInput): Promise<PublishResult> {
+    const { draft } = input;
+    const category = draft.category_suggestion;
+    if (!SUPPORTED_CATEGORY.test(category) && !SUPPORTED_CATEGORY.test(draft.title)) {
+      throw new UnsupportedCategoryError(
+        `The eBay browser flow only supports phones, laptops, tablets, books, clothing, shoes, headphones, consoles and cameras so far. "${category}" isn't covered; use the mock marketplace for this item.`,
+      );
+    }
+    if (!input.photoPaths.length) throw new MarketplaceError("eBay needs at least one photo.");
+
+    return this.withPage("publish", async (page, shot) => {
+      const site = config.EBAY_SITE;
+
+      // 1. Start "Sell an item"
+      await page.goto(URLS.start(site), { waitUntil: "domcontentloaded" });
+      await pause();
+      await this.assertLoggedIn(page, shot);
+      await shot("start");
+
+      // 2. Search for the product/category
+      const search = await this.need(page, S.prelistSearch, "the 'what are you selling' box", shot);
+      await this.type(search, draft.title.slice(0, 70));
+      const submit = await this.find(page, S.prelistSearchSubmit, 2000);
+      if (submit) await submit.click();
+      else await search.press("Enter");
+      await page.waitForLoadState("domcontentloaded");
+      await pause(1200, 2000);
+      await this.assertLoggedIn(page, shot);
+      await shot("search");
+
+      // 3. Skip catalogue match / pick suggested category / pick condition, until the form opens
+      for (let i = 0; i < 4 && !(await this.find(page, S.listingForm, 1500)); i++) {
+        await this.assertLoggedIn(page, shot);
+        const noMatch = await this.find(page, S.continueWithoutMatch, 1500);
+        if (noMatch) {
+          await noMatch.click();
+          await pause();
+          await shot(`no-match-${i}`);
+          continue;
+        }
+        const cond = await this.pickCondition(page, draft.condition);
+        if (!cond) {
+          const cat = await this.find(page, S.firstCategorySuggestion, 1000);
+          if (cat) await cat.check().catch(() => cat.click());
+        }
+        await pause();
+        const cont = await this.find(page, S.continueButton, 2000);
+        if (cont) await cont.click();
+        await page.waitForLoadState("domcontentloaded");
+        await pause(1000, 1800);
+        await shot(`prelist-${i}`);
+      }
+      await this.assertLoggedIn(page, shot);
+      await this.need(page, S.listingForm, "the listing form", shot, 15_000);
+      await shot("form");
+
+      // 4. Photos
+      const fileInput = S.photoInput[0](page);
+      await fileInput.setInputFiles(input.photoPaths.slice(0, 12).map((p) => path.resolve(p)));
+      await pause(2500, 4000); // uploads
+      await shot("photos");
+
+      // 5. Title
+      await this.type(await this.need(page, S.title, "the title field", shot), draft.title);
+
+      // 6. Item specifics (best effort: fill those that are plain text/combobox fields)
+      for (const spec of draft.item_specifics.slice(0, 12)) {
+        const field = await this.find(page, S.specific(spec.name), 800);
+        if (!field) continue;
+        const tag = await field.evaluate((el) => el.tagName.toLowerCase()).catch(() => "");
+        if (tag !== "input" && tag !== "textarea") continue;
+        await this.type(field, spec.value);
+        await field.press("Escape").catch(() => {});
+      }
+      await shot("specifics");
+
+      // 7. Condition on the form (if it wasn't asked before)
+      await this.pickCondition(page, draft.condition);
+
+      // 8. Description
+      const desc = await this.need(page, S.description, "the description editor", shot);
+      await desc.click();
+      await pause(200, 500);
+      await desc.fill(draft.description).catch(async () => {
+        await page.keyboard.press("Control+A");
+        await page.keyboard.type(draft.description, { delay: 5 });
+      });
+      await pause();
+      await shot("description");
+
+      // 9. Format: Buy It Now
+      const fmt = await this.find(page, S.formatSelect, 1500);
+      if (fmt) {
+        const tag = await fmt.evaluate((el) => el.tagName.toLowerCase()).catch(() => "");
+        if (tag === "select") await fmt.selectOption({ label: "Buy It Now" }).catch(() => {});
+        else {
+          await fmt.click().catch(() => {});
+          const bin = await this.find(page, S.formatBuyItNow, 1500);
+          if (bin) await bin.click();
+        }
+        await pause();
+      }
+
+      // 10. Price
+      await this.type(await this.need(page, S.price, "the price field", shot), draft.price.toFixed(2));
+      await shot("price");
+
+      // 11. Postage: left on the account's default postage policy (set it once in eBay).
+      const review = await shot("review");
+
+      if (config.DRY_RUN) {
+        return {
+          listingId: `DRYRUN-${Date.now().toString(36).toUpperCase()}`,
+          url: page.url(),
+          simulated: true,
+          screenshotPath: review,
+          note: "Dry run: form filled, final button not clicked.",
+        };
+      }
+
+      // 12. List it
+      const listIt = await this.need(page, S.listIt, "the 'List it' button", shot);
+      await pause(800, 1500);
+      await listIt.click();
+      await page.waitForLoadState("domcontentloaded");
+      await this.assertLoggedIn(page, shot);
+      const ok = await this.find(page, S.listedConfirmation, 30_000);
+      const done = await shot("confirmation");
+      if (!ok) throw new MarketplaceError("eBay didn't show a confirmation. It may need extra info (check the screenshot).", done);
+      const link = await this.find(page, S.listedItemLink, 3000);
+      const href = (await link?.getAttribute("href")) ?? page.url();
+      const id = href.match(/\/itm\/(?:[^/]+\/)?(\d{9,})/)?.[1] ?? page.url().match(/(\d{12})/)?.[1];
+      if (!id) throw new MarketplaceError("Listed, but I couldn't read the item number. Check My eBay.", done);
+      return { listingId: id, url: URLS.item(site, id), simulated: false, screenshotPath: done };
+    });
+  }
+
+  private async pickCondition(page: Page, condition: string): Promise<boolean> {
+    for (const re of CONDITION_LABELS[condition] ?? CONDITION_LABELS.good) {
+      const opt = await this.find(page, S.conditionOption(re), 700);
+      if (opt) {
+        await opt.click().catch(() => {});
+        await pause();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async revisePrice(listingId: string, newPrice: number): Promise<ReviseResult> {
+    if (listingId.startsWith("DRYRUN-") || listingId.startsWith("MOCK-")) return { simulated: true };
+    return this.withPage("revise", async (page, shot) => {
+      await page.goto(URLS.revise(config.EBAY_SITE, listingId), { waitUntil: "domcontentloaded" });
+      await pause();
+      await this.assertLoggedIn(page, shot);
+      await this.type(await this.need(page, S.price, "the price field", shot, 15_000), newPrice.toFixed(2));
+      const review = await shot("revise-price");
+      if (config.DRY_RUN) return { simulated: true, screenshotPath: review };
+      await (await this.need(page, S.reviseSave, "the save/update button", shot)).click();
+      await page.waitForLoadState("domcontentloaded");
+      await pause(1500, 2500);
+      return { simulated: false, screenshotPath: await shot("revised") };
+    });
+  }
+
+  async reviseTitle(listingId: string, newTitle: string): Promise<ReviseResult> {
+    if (listingId.startsWith("DRYRUN-") || listingId.startsWith("MOCK-")) return { simulated: true };
+    return this.withPage("revise-title", async (page, shot) => {
+      await page.goto(URLS.revise(config.EBAY_SITE, listingId), { waitUntil: "domcontentloaded" });
+      await pause();
+      await this.assertLoggedIn(page, shot);
+      await this.type(await this.need(page, S.title, "the title field", shot, 15_000), newTitle);
+      const review = await shot("revise-title");
+      if (config.DRY_RUN) return { simulated: true, screenshotPath: review };
+      await (await this.need(page, S.reviseSave, "the save/update button", shot)).click();
+      await pause(1500, 2500);
+      return { simulated: false, screenshotPath: await shot("revised") };
+    });
+  }
+
+  /** Traction data isn't scraped yet; the diagnosis step skips when it's unknown. */
   async getStatus(): Promise<ListingStatus> {
     return { state: "unknown" };
   }
