@@ -160,6 +160,14 @@ step("/reprice: options, typed amount and percentage");
   assert.deepEqual(parseReprice("€265", 279), { price: 265 });
   assert.equal(parseReprice("cheaper", 279), null);
 
+  const { needsConfirm } = await import("../src/workflow/reprice.js");
+  assert.equal(needsConfirm(279, 230, 307), null, "+10% is fine");
+  assert.equal(needsConfirm(279, 230, 320), null, "+14.7% is fine");
+  assert.match(needsConfirm(279, 230, 330) ?? "", /18% higher/);
+  assert.match(needsConfirm(165, 142, 220) ?? "", /33% higher/);
+  assert.match(needsConfirm(279, 0, 230) ?? "", /18% lower/);
+  assert.match(needsConfirm(279, 260, 251) ?? "", /below your minimum/);
+
   // In range: changes straight away, minimum unchanged.
   await askReprice(item);
   assert.equal((await get(item.id)).attributes.pending?.kind, "reprice");
@@ -199,8 +207,11 @@ step("/reprice: options, typed amount and percentage");
   assert.equal(item.attributes.pending?.kind, "reprice_min");
   assert.equal(await setMinimum(item.id, { amount: 230 }), null);
 
-  // Back to 279 / 230 so the scheduled drops below start from the same place.
-  await applyReprice(item.id, 279);
+  // Back to 279 / 230 (a 69% drop, so it needs the yes) so the scheduled drops start from the same place.
+  assert.equal(await applyReprice(item.id, 279), null);
+  assert.equal((await get(item.id)).currentPrice, 900, "big drop waits for the yes");
+  await applyReprice(item.id, 279, true);
+  await setMinimum(item.id, { amount: 230 });
   item = await get(item.id);
   assert.equal(item.currentPrice, 279);
   assert.equal(item.minPrice, 230);

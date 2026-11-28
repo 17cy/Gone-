@@ -70,7 +70,7 @@ pnpm start
 - `/demo`: loads a ready-made example item (Sony headphones, demo data, no photos) straight at the approval step. Use it on stage if photo upload or the network is slow.
 - `/items`: your items grouped by what they need (waiting for you, working on it, selling, done), with status and price.
 - `/status`: your latest item's timeline. `/status macbook` shows the newest item whose name has that keyword.
-- `/reprice [keyword]`: change a listed item's price: -10%, -5%, +5% or +10%, or type an amount or a percentage (e.g. -8%). A price below your minimum or far above the market asks for a second yes, then for a new minimum.
+- `/reprice [keyword]`: change a listed item's price: -10%, -5%, +5% or +10%, or type an amount or a percentage (e.g. -8%). A change of more than 15% either way, or a price below your minimum, asks for a second yes, then for a new minimum.
 - `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your minimum).
 
 Simulated things are always labelled "(simulated)" in messages.

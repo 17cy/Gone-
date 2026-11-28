@@ -1,6 +1,6 @@
 import { minPriceKb, repriceConfirmKb, repriceKb } from "../bot/keyboards.js";
 import { money } from "../config.js";
-import { HARD_CAP, maxListPrice } from "../pricing/limits.js";
+import { HARD_CAP } from "../pricing/limits.js";
 import type { Item } from "../types.js";
 import { parsePrice } from "./clarify.js";
 import { deps } from "./deps.js";
@@ -8,9 +8,9 @@ import { deps } from "./deps.js";
 /*
  * /reprice: the seller changes the price of a live listing by hand. Four quick options
  * (-10%, -5%, +5%, +10%) or a typed amount / percentage.
- * A price below the minimum or far above the market needs a second yes; after that the
- * seller sets a new minimum for the new price. Only impossible prices (0, above the hard cap)
- * are refused outright.
+ * A price below the minimum, or more than 15% above or below the current price, needs a
+ * second yes; after that the seller sets a new minimum for the new price. Only impossible
+ * prices (0, above the hard cap) are refused outright.
  */
 
 export const REPRICE_STEPS = [-10, -5, 5, 10];
@@ -50,14 +50,15 @@ export async function askReprice(item: Item) {
   await deps.ui.send(item.chatId, text, repriceKb(item.id, repriceOptions(current)));
 }
 
+/** A change bigger than this (either way) needs a second yes. */
+export const CONFIRM_CHANGE_PCT = 15;
+
 /** Why this price needs a second yes, or null if it doesn't. */
-function needsConfirm(item: Item, n: number): string | null {
-  const p = item.attributes.pricing;
-  if (item.minPrice && n < item.minPrice) return `${money(n)} is below your minimum of ${money(item.minPrice)}.`;
-  if (n > maxListPrice(p))
-    return p?.p75 != null
-      ? `${money(n)} is far above the market: most sold between ${money(Math.round(p.p25 ?? 0))} and ${money(Math.round(p.p75))}.`
-      : `${money(n)} is a lot higher than the current price.`;
+export function needsConfirm(current: number, minPrice: number | null, n: number): string | null {
+  if (minPrice && n < minPrice) return `${money(n)} is below your minimum of ${money(minPrice)}.`;
+  const change = current > 0 ? ((n - current) / current) * 100 : 0;
+  if (Math.abs(change) > CONFIRM_CHANGE_PCT)
+    return `${money(n)} is ${Math.round(Math.abs(change))}% ${change > 0 ? "higher" : "lower"} than the current price of ${money(current)}.`;
   return null;
 }
 
@@ -78,7 +79,7 @@ export async function applyReprice(itemId: string, price: number, confirmed = fa
 
   const pending = item.attributes.pending;
   const sentTwice = pending?.kind === "reprice" && pending.confirm === n;
-  const why = needsConfirm(item, n);
+  const why = needsConfirm(current, item.minPrice, n);
   if (why && !confirmed && !sentTwice) {
     await store.updateItem(itemId, { attributes: { pending: { kind: "reprice", confirm: n } } });
     await ui.send(
