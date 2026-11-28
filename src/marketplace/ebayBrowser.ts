@@ -14,12 +14,12 @@ import {
   type ReviseResult,
 } from "./types.js";
 
-const pause = (min = 300, max = 1200) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+const pause = (min = 120, max = 350) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
 
 /**
  * Real eBay via Playwright over CDP, attached to a Chrome you started (`pnpm chrome`) and logged
  * into yourself. No login automation, no stealth plugins. One tab, one action at a time,
- * human pacing, a screenshot per step in ./debug. DRY_RUN stops before the final button.
+ * short fixed waits, a screenshot per step in ./debug. DRY_RUN stops before the final button.
  */
 export class EbayBrowserClient implements MarketplaceClient {
   readonly name = "ebay-browser";
@@ -33,9 +33,11 @@ export class EbayBrowserClient implements MarketplaceClient {
     fs.mkdirSync(dir, { recursive: true });
     let n = 0;
     let page: Page | null = null;
+    const FULL = /^(review|error|confirmation|logged-out|missing-|revise)/;
     const shot = async (name: string) => {
       const file = path.join(dir, `${String(++n).padStart(2, "0")}-${name}.png`);
-      await page?.screenshot({ path: file, fullPage: true }).catch(() => page?.screenshot({ path: file }).catch(() => {}));
+      const fullPage = FULL.test(name);
+      await page?.screenshot({ path: file, fullPage }).catch(() => page?.screenshot({ path: file }).catch(() => {}));
       return file;
     };
     try {
@@ -92,9 +94,7 @@ export class EbayBrowserClient implements MarketplaceClient {
 
   private async type(loc: Locator, text: string) {
     await loc.click();
-    await pause(200, 500);
     await loc.fill(text);
-    await pause();
   }
 
   async publish(input: PublishInput): Promise<PublishResult> {
@@ -123,11 +123,12 @@ export class EbayBrowserClient implements MarketplaceClient {
       if (submit) await submit.click();
       else await search.press("Enter");
       await page.waitForLoadState("domcontentloaded");
-      await pause(1200, 2000);
+      await pause(400, 700);
       await this.assertLoggedIn(page, shot);
       await shot("search");
 
       // 3. Skip catalogue match / pick suggested category / pick condition, until the form opens
+      let conditionChosen = false;
       for (let i = 0; i < 4 && !(await this.find(page, S.listingForm, 1500)); i++) {
         await this.assertLoggedIn(page, shot);
         const noMatch = await this.find(page, S.continueWithoutMatch, 1500);
@@ -138,6 +139,7 @@ export class EbayBrowserClient implements MarketplaceClient {
           continue;
         }
         const cond = await this.pickCondition(page, draft.condition);
+        conditionChosen ||= cond;
         if (!cond) {
           const cat = await this.find(page, S.firstCategorySuggestion, 1000);
           if (cat) await cat.check().catch(() => cat.click());
@@ -146,7 +148,7 @@ export class EbayBrowserClient implements MarketplaceClient {
         const cont = await this.find(page, S.continueButton, 2000);
         if (cont) await cont.click();
         await page.waitForLoadState("domcontentloaded");
-        await pause(1000, 1800);
+        await pause(400, 700);
         await shot(`prelist-${i}`);
       }
       await this.assertLoggedIn(page, shot);
@@ -155,9 +157,9 @@ export class EbayBrowserClient implements MarketplaceClient {
 
       // 4. Photos
       const fileInput = S.photoInput[0](page);
+      // Uploads continue in the background while the text fields are filled.
       await fileInput.setInputFiles(input.photoPaths.slice(0, 12).map((p) => path.resolve(p)));
-      await pause(2500, 4000); // uploads
-      await shot("photos");
+      const uploadStarted = Date.now();
 
       // 5. Title
       await this.type(await this.need(page, S.title, "the title field", shot), draft.title);
@@ -166,12 +168,12 @@ export class EbayBrowserClient implements MarketplaceClient {
       const selectAll = await this.find(page, S.specificsSelectAll, 1500);
       if (selectAll) {
         await selectAll.click().catch(() => {});
-        await pause(800, 1500);
+        await pause(500, 800);
       }
       // Then best effort on plain text fields only; a field we can't handle never stops the run.
       for (const spec of draft.item_specifics.slice(0, 12)) {
         try {
-          const field = await this.find(page, S.specific(spec.name), 800);
+          const field = await this.find(page, S.specific(spec.name), 250);
           if (!field) continue;
           const info = await field.evaluate((el) => ({ tag: el.tagName.toLowerCase(), type: (el as HTMLInputElement).type ?? "" })).catch(() => null);
           if (!info || (info.tag !== "input" && info.tag !== "textarea")) continue;
@@ -186,18 +188,17 @@ export class EbayBrowserClient implements MarketplaceClient {
       await shot("specifics");
 
       // 7. Condition on the form (if it wasn't asked before)
-      await this.pickCondition(page, draft.condition);
+      if (!conditionChosen) await this.pickCondition(page, draft.condition);
       await this.closeConditionDialog(page, draft.condition);
 
       // 8. Description
       const desc = await this.need(page, S.description, "the description editor", shot);
       await desc.click();
-      await pause(200, 500);
       await desc.fill(draft.description).catch(async () => {
+        // Rich-text editors refuse fill(): select all and insert the text in one go, like a paste.
         await page.keyboard.press("Control+A");
-        await page.keyboard.type(draft.description, { delay: 5 });
+        await page.keyboard.insertText(draft.description);
       });
-      await pause();
       await shot("description");
 
       // 9. Format: Buy It Now
@@ -222,6 +223,8 @@ export class EbayBrowserClient implements MarketplaceClient {
       await shot("price");
 
       // 11. Postage: left on the account's default postage policy (set it once in eBay).
+      const sinceUpload = Date.now() - uploadStarted;
+      if (sinceUpload < 4000) await page.waitForTimeout(4000 - sinceUpload);
       const review = await shot("review");
 
       if (config.DRY_RUN) {
