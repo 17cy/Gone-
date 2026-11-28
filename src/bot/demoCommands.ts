@@ -15,7 +15,7 @@ async function liveItem(ctx: Context, idArg?: string): Promise<Item | null> {
     ? await findUserItem(user.id, idArg)
     : (await deps.store.listItems(user.id)).find((i) => i.state === "LIVE") ?? null;
   if (!item || item.state !== "LIVE") {
-    await ctx.reply("No live item found. Publish one first (or pass an id from /items).");
+    await ctx.reply("No live item found. Publish one first.");
     return null;
   }
   return item;

@@ -31,7 +31,7 @@ async function main() {
       { command: "start", description: "What Gone! does" },
       { command: "demo", description: "Load a ready-made example item" },
       { command: "items", description: "Your items with status and price" },
-      { command: "status", description: "Timeline of an item: /status <id>" },
+      { command: "status", description: "Timeline of your latest item" },
       { command: "fastforward", description: "Demo: move an item's clock, e.g. /fastforward 7" },
       { command: "simulate_offer", description: "Demo: fake buyer offer, e.g. /simulate_offer 200" },
     ])

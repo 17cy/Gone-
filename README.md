@@ -68,8 +68,8 @@ pnpm start
 
 - `/start`: what Gone! does.
 - `/demo`: loads a ready-made example item (Sony headphones, demo data, no photos) straight at the approval step. Use it on stage if photo upload or the network is slow.
-- `/items`: your items with status and price.
-- `/status <id>`: an item's timeline. The id can be the 6-character prefix shown in `/items`.
+- `/items`: your items grouped by what they need (waiting for you, working on it, selling, done), with status and price.
+- `/status`: your latest item's timeline (`/status <id>` still works with an item id prefix).
 - `/fastforward <days> [id]`: demo only. Moves the item's clock forward and runs due repricing steps now.
 - `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your minimum).
 

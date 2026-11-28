@@ -5,10 +5,11 @@ import { answerQuestion, askFreeAnswer, parsePrice } from "../workflow/clarify.j
 import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
-import { findUserItem, shortId, TERMINAL, transition } from "../workflow/machine.js";
+import { findUserItem, TERMINAL, transition } from "../workflow/machine.js";
 import { askEditMinimum, chooseSuggestion, parseMin, runPricing, setMinimum, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
+import { itemsText } from "./itemsList.js";
 import { registerDemoSeed } from "./demoSeed.js";
 import { PhotoBatcher } from "./photos.js";
 import { retryItem } from "./retry.js";
@@ -68,19 +69,16 @@ export function createBot() {
 
   bot.command("items", async (ctx) => {
     const user = await deps.store.getOrCreateUser(ctx.from!.id);
-    const items = (await deps.store.listItems(user.id)).slice(0, 20);
+    const items = (await deps.store.listItems(user.id)).slice(0, 30);
     if (!items.length) return ctx.reply("No items yet. Send photos to start.");
-    const lines = items.map(
-      (i) => `${shortId(i.id)}  ${i.state}  ${money(i.currentPrice ?? i.startPrice)}  ${itemName(i).slice(0, 45)}`,
-    );
-    await ctx.reply(`${lines.join("\n")}\n\n/status <id> shows an item's timeline.`);
+    await ctx.reply(`${itemsText(items, itemName)}\n\n/status shows your latest item's timeline.`);
   });
 
   bot.command("status", async (ctx) => {
     const user = await deps.store.getOrCreateUser(ctx.from!.id);
     const arg = ctx.match.trim();
     const item = arg ? await findUserItem(user.id, arg) : (await deps.store.listItems(user.id))[0];
-    if (!item) return ctx.reply("Item not found. Use /items to see IDs.");
+    if (!item) return ctx.reply("Item not found. /items shows your items.");
     const events = await deps.store.listEvents(item.id);
     const lines = events.slice(-25).map((e) => `${e.createdAt.slice(5, 16).replace("T", " ")}  ${describeEvent(e.type, e.payload)}`);
     await ctx.reply(
