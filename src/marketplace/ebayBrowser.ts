@@ -292,6 +292,11 @@ export class EbayBrowserClient implements MarketplaceClient {
       const photos = Math.min(input.photoPaths.length, 12);
       const uploaded = await this.waitForPhotos(page, photos, uploadStarted);
       console.log(`[ebay] photos: ${uploaded ? `${photos} uploaded` : "upload not confirmed"} after ${Date.now() - uploadStarted} ms`);
+      // Never list with photos still uploading: the listing could go live without them.
+      if (!uploaded && !config.DRY_RUN) {
+        await shot("error-photos");
+        throw new MarketplaceError("eBay didn't confirm the photos finished uploading within 20 seconds, so I didn't list it.");
+      }
       await this.checkDescription(page, draft.description, shot);
       const review = await shot("review");
 
@@ -363,9 +368,19 @@ export class EbayBrowserClient implements MarketplaceClient {
     const deadline = started + 20_000;
     while (Date.now() < deadline) {
       const done =
-        Date.now() - started >= 1500 &&
+        Date.now() - started >= 300 &&
         (await page
           .evaluate((n) => {
+            // The "n/25" counter goes up as soon as a file is picked, before it has uploaded. A thumbnail
+            // is only done once it shows the photo from eBay's image server.
+            const thumbs = document.querySelectorAll(".uploader-thumbnails-ux__thumbnail");
+            if (thumbs.length) {
+              const ready = [...document.querySelectorAll(".uploader-thumbnails-ux__image")].filter((el) =>
+                /ebayimg\.com/.test((el as HTMLElement).style.backgroundImage),
+              ).length;
+              return ready >= n;
+            }
+            // Unknown layout: fall back to the counter.
             const counted = new RegExp(`(^|\\s)${n}\\s*/\\s*2[45](\\s|$)`).test(document.body.innerText);
             return counted && !document.querySelector("[role='progressbar']");
           }, count)
