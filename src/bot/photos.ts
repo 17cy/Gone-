@@ -8,6 +8,7 @@ const MAX_PHOTOS = 12;
 
 interface Batch {
   fileIds: string[];
+  note?: string;
   timer: NodeJS.Timeout;
 }
 
@@ -18,7 +19,7 @@ interface Batch {
 export class PhotoBatcher {
   private batches = new Map<number, Batch>();
 
-  constructor(private onBatch: (chatId: number, userId: number, fileIds: string[]) => void) {}
+  constructor(private onBatch: (chatId: number, userId: number, fileIds: string[], note?: string) => void) {}
 
   add(ctx: Context) {
     const msg = ctx.message;
@@ -34,11 +35,12 @@ export class PhotoBatcher {
     if (existing) clearTimeout(existing.timer);
     const fileIds = existing?.fileIds ?? [];
     if (fileIds.length < MAX_PHOTOS) fileIds.push(fileId);
+    const note = msg.caption ?? existing?.note;
     const timer = setTimeout(() => {
       this.batches.delete(chatId);
-      this.onBatch(chatId, userId, fileIds);
+      this.onBatch(chatId, userId, fileIds, note);
     }, DEBOUNCE_MS);
-    this.batches.set(chatId, { fileIds, timer });
+    this.batches.set(chatId, { fileIds, note, timer });
   }
 }
 

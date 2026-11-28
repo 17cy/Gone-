@@ -1,0 +1,66 @@
+import { retryKb } from "../bot/keyboards.js";
+import { LlmError } from "../llm/client.js";
+import type { ItemPatch } from "../store/types.js";
+import type { Item, ItemState } from "../types.js";
+import { deps } from "./deps.js";
+
+/**
+ * INTAKE -> CLARIFY -> PRICE -> DRAFT -> AWAIT_APPROVAL -> PUBLISHING -> LIVE -> (repricing) -> SOLD
+ * Any working step can go to FAILED (with a Retry button) or CANCELLED.
+ */
+const ALLOWED: Record<ItemState, ItemState[]> = {
+  INTAKE: ["CLARIFY"],
+  CLARIFY: ["PRICE"],
+  PRICE: ["DRAFT", "CLARIFY"],
+  DRAFT: ["AWAIT_APPROVAL"],
+  AWAIT_APPROVAL: ["PUBLISHING", "DRAFT"],
+  PUBLISHING: ["LIVE", "AWAIT_APPROVAL"],
+  LIVE: ["SOLD", "ENDED"],
+  FAILED: ["INTAKE", "CLARIFY", "PRICE", "DRAFT", "AWAIT_APPROVAL", "PUBLISHING"],
+  SOLD: [],
+  ENDED: [],
+  CANCELLED: [],
+};
+const ALWAYS: ItemState[] = ["FAILED", "CANCELLED"];
+export const TERMINAL: ItemState[] = ["SOLD", "ENDED", "CANCELLED"];
+
+export async function transition(item: Item, to: ItemState, patch: ItemPatch = {}, payload: Record<string, unknown> = {}) {
+  const from = item.state;
+  if (from !== to && !ALLOWED[from].includes(to) && !(ALWAYS.includes(to) && !TERMINAL.includes(from))) {
+    throw new Error(`Invalid transition ${from} -> ${to}`);
+  }
+  const updated = await deps.store.updateItem(item.id, { ...patch, state: to });
+  if (from !== to) await deps.store.addEvent(item.id, "state", { from, to, ...payload });
+  return updated;
+}
+
+export type Step = "intake" | "clarify" | "price" | "draft" | "publish";
+
+/**
+ * Runs a workflow step; on error moves the item to FAILED, logs an event and
+ * shows the user a clear message with a Retry button. Never retries in a loop.
+ */
+export async function guard(itemId: string, step: Step, fn: () => Promise<void>) {
+  try {
+    await fn();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`[${step}] item ${itemId}:`, e);
+    const item = await deps.store.getItem(itemId);
+    if (!item) return;
+    await deps.store.addEvent(itemId, "error", { step, message: msg });
+    if (!TERMINAL.includes(item.state)) {
+      await transition(item, "FAILED", { attributes: { failedStep: step } }, { step });
+    }
+    const friendly = e instanceof LlmError ? msg : `Something went wrong while doing the ${step} step: ${msg}`;
+    await deps.ui.send(item.chatId, `⚠️ ${friendly}`, retryKb(itemId)).catch(() => {});
+  }
+}
+
+export const shortId = (id: string) => id.slice(0, 6);
+
+/** Finds an item by full id or short prefix, restricted to the user's own items. */
+export async function findUserItem(userId: string, idOrPrefix: string): Promise<Item | null> {
+  const items = await deps.store.listItems(userId);
+  return items.find((i) => i.id === idOrPrefix) ?? items.find((i) => i.id.startsWith(idOrPrefix)) ?? null;
+}
