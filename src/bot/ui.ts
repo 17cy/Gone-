@@ -7,16 +7,22 @@ export interface Progress {
   done(text: string, kb?: InlineKeyboard): Promise<void>;
 }
 
+/** Messages are plain text: strip emojis, including any in Claude-written text. */
+export const plain = (t: string) =>
+  t.replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/gu, "").replace(/[ \t]{2,}/g, " ");
+
 /** Thin wrapper over the Telegram API so workflow code doesn't depend on grammY details. */
 export class Ui {
   constructor(public api: Api) {}
 
   async send(chatId: number, text: string, kb?: InlineKeyboard): Promise<number> {
+    text = plain(text);
     const m = await this.api.sendMessage(chatId, text, { reply_markup: kb, link_preview_options: { is_disabled: true } });
     return m.message_id;
   }
 
   async edit(chatId: number, messageId: number, text: string, kb?: InlineKeyboard) {
+    text = plain(text);
     await this.api
       .editMessageText(chatId, messageId, text, { reply_markup: kb, link_preview_options: { is_disabled: true } })
       .catch(async (e) => {
