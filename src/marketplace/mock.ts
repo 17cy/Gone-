@@ -32,6 +32,6 @@ export class MockMarketplaceClient implements MarketplaceClient {
 
   /** Simulated traction so the repricing diagnosis has something to look at. */
   async getStatus(): Promise<ListingStatus> {
-    return { state: "active", views: randomInt(0, 60), watchers: randomInt(0, 4), offers: 0 };
+    return { state: "active", views: randomInt(25, 90), watchers: randomInt(1, 6), offers: 0 };
   }
 }

@@ -28,6 +28,8 @@ const EnvSchema = z.object({
 
   ANTHROPIC_API_KEY: optStr,
   ANTHROPIC_MODEL: optStr.transform((v) => v ?? "claude-opus-5-5"),
+  /** Testing only: canned Claude outputs, no API calls. */
+  LLM_MOCK: bool(false),
 
   APIFY_TOKEN: optStr,
   APIFY_SOLD_ACTOR_ID: optStr.transform((v) => v ?? "caffein.dev/ebay-sold-listings"),
@@ -71,7 +73,7 @@ export const money = (n: number | null | undefined, site = config.EBAY_SITE) =>
   n == null ? "?" : `${currencySymbol(site)}${n.toFixed(n % 1 === 0 ? 0 : 2)}`;
 
 export const features = {
-  llm: () => Boolean(config.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
+  llm: () => config.LLM_MOCK || Boolean(config.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
   apify: () => Boolean(config.APIFY_TOKEN && config.APIFY_SOLD_ACTOR_ID),
   supabase: () => Boolean(config.SUPABASE_URL && config.SUPABASE_SERVICE_KEY),
 };

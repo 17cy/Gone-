@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { z } from "zod";
 import { config, features } from "../config.js";
+import { MOCK_OUTPUTS } from "./mock.js";
 
 let client: Anthropic | null = null;
 const getClient = () => (client ??= new Anthropic({ timeout: 120_000, maxRetries: 2 }));
@@ -25,6 +26,12 @@ export async function callStructured<S extends z.ZodType>(opts: {
   maxTokens?: number;
 }): Promise<z.infer<S>> {
   if (!features.llm()) throw new LlmError("Claude is not configured (set ANTHROPIC_API_KEY).");
+  if (config.LLM_MOCK) {
+    const mocked = opts.schema.safeParse(MOCK_OUTPUTS[opts.label]);
+    if (!mocked.success) throw new LlmError(`No valid mock output for "${opts.label}"`);
+    console.log(`[llm:${opts.label}] MOCK`);
+    return mocked.data;
+  }
   const content: Content = typeof opts.content === "string" ? [{ type: "text", text: opts.content }] : opts.content;
 
   let lastError = "";

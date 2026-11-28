@@ -4,6 +4,7 @@ import { getStore } from "./store/index.js";
 import { Ui } from "./bot/ui.js";
 import { initDeps } from "./workflow/deps.js";
 import { recoverInterrupted } from "./workflow/machine.js";
+import { startScheduler } from "./workflow/monitor.js";
 import { getMarketplace } from "./marketplace/index.js";
 
 async function main() {
@@ -25,8 +26,22 @@ async function main() {
   const bot = createBot();
   initDeps({ store, ui: new Ui(bot.api), market: await getMarketplace() });
   await recoverInterrupted(await store.listItemsByState(["INTAKE", "PRICE", "DRAFT", "PUBLISHING"]));
-  process.once("SIGINT", () => bot.stop());
-  process.once("SIGTERM", () => bot.stop());
+  await bot.api
+    .setMyCommands([
+      { command: "start", description: "What this bot does" },
+      { command: "items", description: "Your items with status and price" },
+      { command: "status", description: "Timeline of an item: /status <id>" },
+      { command: "fastforward", description: "Demo: move an item's clock, e.g. /fastforward 7" },
+      { command: "simulate_offer", description: "Demo: fake buyer offer, e.g. /simulate_offer 200" },
+    ])
+    .catch((e) => console.warn("setMyCommands failed:", e.message));
+  const timer = startScheduler();
+  const stop = () => {
+    clearInterval(timer);
+    bot.stop();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
   await bot.start({ onStart: (me) => console.log(`Bot @${me.username} running (long polling)`) });
 }
 

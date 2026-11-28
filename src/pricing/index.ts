@@ -64,6 +64,7 @@ export function pricingSummary(p: PricingResult): string {
     if (p.outliersDropped) lines.push(`Ignored ${p.outliersDropped} outlier${p.outliersDropped === 1 ? "" : "s"}.`);
     if (p.soldLast30Days) lines.push(`${p.soldLast30Days} sold in the last 30 days.`);
     if (p.confidence === "low") lines.push(`⚠️ Only ${p.compsUsed.length} comparable sales found: low confidence.`);
+    if (p.sourceNote.includes("converted")) lines.push("Some sold prices were in another currency and converted at an approximate rate.");
     if (p.source === "cache") lines.push("(Using saved market data: the live lookup failed or was too slow.)");
   }
   lines.push(`Strategy ${STRATEGY_LABEL[p.strategy]} → start at ${money(p.startPrice)}.`);

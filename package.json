@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "price": "tsx scripts/price.ts",
     "selftest": "tsx scripts/selftest.ts",
+    "e2e:mock": "tsx scripts/e2eMock.ts",
     "draft:sample": "tsx scripts/draftSample.ts",
     "browser:dryrun": "tsx scripts/browserDryrun.ts",
     "chrome": "tsx scripts/launchChrome.ts"
