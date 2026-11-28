@@ -57,13 +57,13 @@ export function previewText(item: Item): string {
   const p = item.attributes.pricing;
   return [
     d.title,
-    `Price: ${money(d.price)}, Buy It Now.`,
-    `Your minimum: ${money(item.minPrice)}${item.attributes.minPct ? ` (${item.attributes.minPct}%)` : ""}.`,
+    `Price: ${money(d.price)}, Buy It Now`,
+    `Your minimum: ${money(item.minPrice)}${item.attributes.minPct ? ` (${item.attributes.minPct}%)` : ""}`,
     p && p.compsUsed.length
-      ? `Market median: ${money(p.median == null ? null : Math.round(p.median))} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? " (demo data)" : ""}.`
-      : "No market data.",
-    `Condition: ${d.condition}.`,
-    `Category: ${d.category_suggestion}.`,
+      ? `Market median: ${money(p.median == null ? null : Math.round(p.median))} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? " (demo data)" : ""}`
+      : "No market data",
+    `Condition: ${d.condition}`,
+    `Category: ${d.category_suggestion.replace(/\.$/, "")}`,
     specifics ? `Specifics: ${specifics}` : "",
     DIVIDER,
     d.description,
