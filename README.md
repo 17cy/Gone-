@@ -1,0 +1,109 @@
+# eBay selling agent on Telegram
+
+Send a few photos of an item to the bot. A fixed workflow does the rest: it identifies the item, asks at most 3 questions, prices it from real sold listings, writes the listing and waits for you to tap **Approve & publish**. It then lists the item on eBay through your own logged-in Chrome and lowers the price on a schedule, never below your floor.
+
+```
+INTAKE → CLARIFY → PRICE → DRAFT → AWAIT_APPROVAL → PUBLISHING → LIVE → (repricing) → SOLD / ENDED
+```
+
+Each step is one focused Claude call or one deterministic piece of code. There is no free-roaming agent loop. Claude only writes words. Every price comes from code: comps math, the minimum, the drop schedule and the offer rules.
+
+## Setup
+
+Requires Node 20+ and pnpm.
+
+```powershell
+pnpm install
+copy .env.example .env
+```
+
+Fill in `.env`:
+
+| Variable | Needed for | Notes |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | everything | Get it from @BotFather |
+| `ALLOWED_USER_IDS` | everything | Leave empty, send `/start`, and the bot replies with your ID. Paste it here. |
+| `ANTHROPIC_API_KEY` | intake, questions, draft, diagnosis | Model: `ANTHROPIC_MODEL` (default `claude-opus-5-5`) |
+| `APIFY_TOKEN` | live sold prices | Without it, pricing uses cached data or asks you for a price |
+| `APIFY_SOLD_ACTOR_ID`, `..._FALLBACK` | pricing | Defaults: `caffein.dev/ebay-sold-listings` (ebay.co.uk, no .ie) → `crawloop/ebay-sold-listings-scraper`. Input/output mapping is in `src/pricing/apifyAdapter.ts`. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | persistence | Optional. Without them, state lives in `data/store.json`, which also survives restarts. |
+| `MARKETPLACE_MODE` | publishing | `mock` (default) or `browser` |
+| `DRY_RUN` | browser mode | `true` (default): fill the eBay form, stop before **List it**, and send a screenshot |
+| `EBAY_SITE` | listing | Default `ebay.ie` (EUR). Comps from ebay.co.uk are converted at `GBP_EUR_RATE`. |
+
+### Supabase (optional)
+Run `supabase/migrations/20261128000000_init.sql` in the Supabase SQL editor, or with `supabase db push`. It creates `users`, `items`, `events`, `price_cache` and a private `item-photos` bucket.
+
+### eBay browser mode
+1. Run `pnpm chrome`. It starts a **separate** Chrome profile (`EBAY_PROFILE_DIR`) with remote debugging on `CDP_PORT` and opens eBay.
+2. **Log in to eBay yourself** in that window. The bot never automates login, 2FA or captchas. If it ever lands on a sign-in page it stops without clicking, sends you the screenshot and waits.
+3. In eBay, set a default postage policy once. The script leaves postage on your account default.
+4. Run `pnpm browser:dryrun path\to\photo.jpg` to fill the form with a sample item. It always runs as a dry run and saves screenshots to `./debug`.
+5. Set `MARKETPLACE_MODE=browser`. Keep `DRY_RUN=true` until the dry run looks right, then switch to `false` for one real listing.
+
+Supported categories in browser mode: phones, laptops, tablets, books, clothing, shoes, headphones, consoles and cameras. Anything else fails early with a clear message. All selectors are in `src/marketplace/selectors.ts`.
+
+## Run
+
+```powershell
+pnpm start
+```
+
+## Scripts to check each step
+
+| Command | What it checks | Needs |
+|---|---|---|
+| `pnpm e2e:mock` | The whole workflow offline: intake → … → publish → offer → 3× fast-forward | nothing |
+| `pnpm selftest` | Price math: outliers, condition filter, strategies, floor clamp | nothing |
+| `pnpm price "iphone 13 128gb" --min 200 --strategy quick` | Apify actors → fallback → cache → price | `APIFY_TOKEN` |
+| `pnpm draft:sample a.jpg b.jpg --min 150` | Real Claude intake, questions, pricing and draft, without Telegram | `ANTHROPIC_API_KEY` |
+| `pnpm browser:dryrun a.jpg` | eBay form filling in your logged-in Chrome | `pnpm chrome` + login |
+| `pnpm typecheck` | TypeScript | nothing |
+
+`LLM_MOCK=true` replaces Claude with canned outputs (an iPhone 13). Use it for testing only.
+
+## Telegram commands
+
+- `/start`: what the bot does.
+- `/items`: your items with status and price.
+- `/status <id>`: an item's timeline. The id can be the 6-character prefix shown in `/items`.
+- `/fastforward <days> [id]`: demo only. Moves the item's clock forward and runs due repricing steps now.
+- `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your floor).
+
+Simulated things are always labelled "(simulated)" in messages.
+
+## Demo script (about 2 minutes)
+
+1. `/start`, then send 3 photos of a real item (an album is fine). The bot replies "I think this is: …" with the condition, defects and anything it's unsure about.
+2. Tap answers to the 2–3 questions, pick ⚖️ **Balanced**, and type your minimum, e.g. `150`.
+3. The bot replies "Based on N recent sold listings… median €X". If data is thin, it says so ("low confidence").
+4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve & publish**.
+5. Browser mode: Chrome fills the eBay form live. With `DRY_RUN=true` you get a screenshot of the final page. Otherwise you get the live listing link. Mock mode: instant fake listing.
+6. `/fastforward 7`: "Day 7: price €X → €Y. Why: …", never below the floor.
+7. `/simulate_offer 140`: the agent recommends countering, accepting or declining. Tap a button.
+8. `/status`: the full event timeline.
+
+**Honesty line for the pitch:** pricing comes from real sold listings, and the eBay listing is created by the agent in a real browser. Buyer offers and the passage of time are simulated in the demo.
+
+## Layout
+
+```
+src/bot/          grammY setup, handlers, keyboards, photo batching, demo commands
+src/workflow/     state machine + one file per step: intake, clarify, price, draft, publish, monitor, offers
+src/llm/          Anthropic client (structured output + zod, one retry, refusal fallbacks), prompts, schemas, mock
+src/pricing/      Apify adapter, comps fetch with fallback/cache, price math
+src/marketplace/  MarketplaceClient interface, mock, eBay browser client, selectors
+src/store/        Store interface; Supabase and local JSON implementations
+supabase/         SQL migration
+scripts/          price, draft:sample, browser:dryrun, chrome, selftest, e2e:mock
+```
+
+Adding the official eBay API later means one more `MarketplaceClient` implementation and a new `MARKETPLACE_MODE` value.
+
+## Safety rules built in
+
+- Nothing is published without the **Approve & publish** tap from the user who owns the item (checked on every callback).
+- Prices never go below the floor: on edits, on publish, on repricing and on offers.
+- No login, captcha or 2FA automation, and no stealth plugins. One tab, human pacing, a screenshot at every step.
+- Secrets come only from `.env`. Telegram file URLs (which contain the bot token) are never logged or stored.
+- After a restart, items that were mid-step are marked failed with a Retry button. An interrupted publish warns you to check eBay first.
