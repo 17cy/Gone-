@@ -6,6 +6,10 @@ import { initDeps } from "./workflow/deps.js";
 import { getMarketplace } from "./marketplace/index.js";
 
 async function main() {
+  if (!config.TELEGRAM_BOT_TOKEN) {
+    console.error("TELEGRAM_BOT_TOKEN is required (see .env.example).");
+    process.exit(1);
+  }
   const store = await getStore();
   console.log(
     [

@@ -31,7 +31,7 @@ async function pendingItem(telegramId: number): Promise<Item | null> {
 }
 
 export function createBot() {
-  const bot = new Bot(config.TELEGRAM_BOT_TOKEN);
+  const bot = new Bot(config.TELEGRAM_BOT_TOKEN!);
 
   // Allowlist: unknown users only learn their own ID so the owner can add it.
   bot.use(async (ctx, next) => {

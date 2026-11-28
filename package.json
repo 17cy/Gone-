@@ -11,6 +11,7 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "price": "tsx scripts/price.ts",
+    "selftest": "tsx scripts/selftest.ts",
     "draft:sample": "tsx scripts/draftSample.ts",
     "browser:dryrun": "tsx scripts/browserDryrun.ts",
     "chrome": "tsx scripts/launchChrome.ts"

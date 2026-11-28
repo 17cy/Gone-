@@ -23,16 +23,20 @@ const csv = z
   );
 
 const EnvSchema = z.object({
-  TELEGRAM_BOT_TOKEN: z.string().min(1, "TELEGRAM_BOT_TOKEN is required"),
+  TELEGRAM_BOT_TOKEN: optStr,
   ALLOWED_USER_IDS: csv.transform((ids) => ids.map(Number).filter((n) => Number.isFinite(n))),
 
   ANTHROPIC_API_KEY: optStr,
   ANTHROPIC_MODEL: optStr.transform((v) => v ?? "claude-opus-5-5"),
 
   APIFY_TOKEN: optStr,
-  APIFY_SOLD_ACTOR_ID: optStr,
-  APIFY_SOLD_ACTOR_ID_FALLBACK: optStr,
+  APIFY_SOLD_ACTOR_ID: optStr.transform((v) => v ?? "caffein.dev/ebay-sold-listings"),
+  APIFY_SOLD_ACTOR_ID_FALLBACK: optStr.transform((v) => v ?? "crawloop/ebay-sold-listings-scraper"),
   PRICE_SITES: csv.transform((s) => (s.length ? s : ["ebay.co.uk", "ebay.ie"])),
+
+  /** Approximate FX used to convert comps into the listing currency. */
+  GBP_EUR_RATE: optStr.transform((v) => Number(v ?? 1.17)),
+  USD_EUR_RATE: optStr.transform((v) => Number(v ?? 0.92)),
 
   SUPABASE_URL: optStr,
   SUPABASE_SERVICE_KEY: optStr,
