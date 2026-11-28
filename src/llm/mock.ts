@@ -19,7 +19,7 @@ export const MOCK_OUTPUTS: Record<string, unknown> = {
     questions: [
       { id: "storage", text: "How much storage does it have?", options: ["128GB", "256GB", "512GB"] },
       { id: "works", text: "Does everything work (Face ID, camera)?", options: ["All works", "Minor issue", "Faulty"] },
-      { id: "box", text: "What's included?", options: ["Phone only", "Box + cable", "Full box"] },
+      { id: "box", text: "What's included?", options: ["Phone only", "Phone + cable", "Phone + box", "Full box"] },
     ],
   },
   draft: {

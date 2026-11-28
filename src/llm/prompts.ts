@@ -11,6 +11,7 @@ Rules:
 - Each question is under 60 characters and has 2-4 tappable answers of 1-3 words.
 - If nothing important is missing, return fewer questions (even zero).
 - Do not ask about price, minimum price or selling strategy; that is handled separately.
+- The item in the photos is always included, and so is every accessory visible in the photos. So a "what's included" question offers combinations that start with the item, e.g. "Laptop only", "Laptop + charger", "Laptop + box", "Full box" (or "Phone only", "Phone + cable"...). Never offer an option without the item ("Charger only", "Box only"), and never an option that leaves out an accessory the photos show.
 - Plain, friendly English.`;
 
 export const DRAFT_SYSTEM = `You write high-converting, honest eBay listings.
