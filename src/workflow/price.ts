@@ -1,10 +1,11 @@
 import { minPriceKb, priceChoiceKb } from "../bot/keyboards.js";
 import { money } from "../config.js";
 import { buildQuery, priceItem, pricingSummary } from "../pricing/index.js";
-import { checkListPrice, checkMinPrice, CONFIRM_ABOVE, minSuggestions, priceSuggestions } from "../pricing/limits.js";
+import { checkListPrice, checkMinPrice, CONFIRM_ABOVE, minFromPct, priceSuggestions } from "../pricing/limits.js";
 import type { Item, Strategy } from "../types.js";
 import { deps } from "./deps.js";
-import { runDraft } from "./draft.js";
+import { parsePrice } from "./clarify.js";
+import { runDraft, sendPreview } from "./draft.js";
 import { guard, transition } from "./machine.js";
 
 /*
@@ -90,24 +91,64 @@ async function setListPrice(item: Item, price: number, strategy: Strategy | null
   await store.addEvent(item.id, "list_price", { price, strategy: strategy ?? "own" });
   await ui.send(
     item.chatId,
-    `Listing price: ${money(price)}.\n\nWhat is the lowest price you would accept? If it does not sell, I lower the price over time, but never below this. Tap one or type a number.`,
-    minPriceKb(item.id, minSuggestions(price)),
+    `Listing price: ${money(price)}.\n\nHow low would you go? If it does not sell, I lower the price over time, but never below this. Tap one, or type an amount or a percentage, e.g. 85%.`,
+    minPriceKb(item.id, price),
   );
 }
 
-/** Sets the minimum, then writes the draft. Returns a message if it was not accepted. */
-export async function setMinPrice(itemId: string, value: number): Promise<string | null> {
+export type MinInput = { pct: number } | { amount: number };
+
+/** "90%" -> percentage of the listing price; "250" -> fixed amount. Null if neither. */
+export function parseMin(text: string): MinInput | null {
+  const m = text.trim().match(/^(\d{1,3}(?:[.,]\d+)?)\s*%$/);
+  if (m) {
+    const pct = Number(m[1].replace(",", "."));
+    return pct >= 0 && pct <= 100 ? { pct } : null;
+  }
+  const amount = parsePrice(text);
+  return amount == null ? null : { amount };
+}
+
+/**
+ * Sets the minimum, as a percentage of the listing price or a fixed amount.
+ * In PRICE it then writes the draft; at the approval step it shows the updated preview.
+ * Returns a message if it was not accepted.
+ */
+export async function setMinimum(itemId: string, input: MinInput): Promise<string | null> {
   const { store, ui } = deps;
   const item = (await store.getItem(itemId))!;
-  if (!waitingFor(item, "min_price") || item.startPrice == null) return null;
-  const err = checkMinPrice(value, item.startPrice);
+  const inPrice = waitingFor(item, "min_price");
+  const atApproval = item.state === "AWAIT_APPROVAL";
+  if ((!inPrice && !atApproval) || item.startPrice == null) return null;
+  const listPrice = item.currentPrice ?? item.startPrice;
+  const value = "pct" in input ? minFromPct(listPrice, input.pct) : input.amount;
+  const err = checkMinPrice(value, listPrice);
   if (err) return err;
-  const updated = await store.updateItem(itemId, { minPrice: value, attributes: { pending: null } });
-  await store.addEvent(itemId, "min_price", { minPrice: value });
-  await ui.send(item.chatId, value > 0 ? `Minimum set to ${money(value)}.` : "No minimum set.");
+  const minPct = "pct" in input && input.pct > 0 ? input.pct : null;
+  const updated = await store.updateItem(itemId, { minPrice: value, attributes: { pending: null, minPct } });
+  await store.addEvent(itemId, "min_price", { minPrice: value, minPct });
+  await ui.send(item.chatId, value > 0 ? `Minimum set to ${money(value)}${minPct ? ` (${minPct}% of the price)` : ""}.` : "No minimum set.");
+  if (atApproval) {
+    await sendPreview(updated);
+    return null;
+  }
   await transition(updated, "DRAFT");
   await guard(itemId, "draft", () => runDraft(itemId));
   return null;
+}
+
+/** Approval step: show the minimum options again for the current price. */
+export async function askEditMinimum(itemId: string) {
+  const { store, ui } = deps;
+  const item = (await store.getItem(itemId))!;
+  if (item.state !== "AWAIT_APPROVAL") return;
+  const listPrice = item.currentPrice ?? item.startPrice ?? 0;
+  await store.updateItem(itemId, { attributes: { pending: { kind: "edit_min" } } });
+  await ui.send(
+    item.chatId,
+    `Price is ${money(listPrice)}. Your minimum is ${money(item.minPrice)}.\nHow low would you go? Tap one, or type an amount or a percentage, e.g. 85%.`,
+    minPriceKb(itemId, listPrice),
+  );
 }
 
 const waitingFor = (item: Item, kind: "choose_price" | "min_price") =>

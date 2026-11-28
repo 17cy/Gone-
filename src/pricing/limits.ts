@@ -20,11 +20,11 @@ export function priceSuggestions(p: PricingResult | undefined): Suggestion[] {
   return raw.filter((s, i) => raw.findIndex((x) => x.price === s.price) === i);
 }
 
-/** Minimum suggestions at 70/80/90% of the listing price, whole units, below the listing price. */
-export function minSuggestions(listPrice: number): number[] {
-  const xs = [0.7, 0.8, 0.9].map((f) => Math.floor(listPrice * f)).filter((n) => n > 0 && n < listPrice);
-  return [...new Set(xs)];
-}
+/** Minimum options, as a share of the listing price. */
+export const MIN_PCTS = [95, 90, 80] as const;
+
+/** Minimum in money for a percentage of the listing price (rounded down to whole units). */
+export const minFromPct = (listPrice: number, pct: number) => Math.floor((listPrice * pct) / 100);
 
 /** Highest listing price we accept: 2x the upper sold quartile when we have data. */
 export function maxListPrice(p: PricingResult | undefined): number {

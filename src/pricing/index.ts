@@ -81,7 +81,6 @@ export function pricingSummary(p: PricingResult): string {
     `Most sold between ${money(whole(p.p25))} and ${money(whole(p.p75))}. Median ${money(whole(p.median))}.`,
   ];
   if (p.confidence === "low") lines.push(`Low confidence: only ${n} comparable sale${n === 1 ? "" : "s"}.`);
-  if (p.sourceNote.includes("converted")) lines.push("Some prices were in pounds and are converted at an approximate rate.");
   if (p.source === "cache") lines.push("This is saved market data. The live lookup failed or was too slow.");
   return lines.join("\n");
 }

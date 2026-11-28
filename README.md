@@ -80,7 +80,7 @@ Simulated things are always labelled "(simulated)" in messages.
 1. `/start`, then send 3 photos of a real item (an album is fine). Backup: `/demo` skips steps 1–3 and shows a ready draft. The bot replies "I think this is: …" with the condition, defects and anything it's unsure about.
 2. Tap answers to the 2–3 questions.
 3. The bot looks up sold listings and replies "Recent sold prices for ...: most sold between €X and €Y". If data is thin, it says so ("low confidence"). Tap one of the three suggested prices (Quick sale, Typical price, High price) or type your own. Prices far above the market (more than 2x the upper quartile) are rejected.
-   Then pick a minimum (buttons at 70/80/90% of the listing price) or type one. It cannot be above the listing price.
+   Then pick how low you would go: 95%, 90% or 80% of the listing price, no minimum, or type an amount or a percentage (e.g. 85%). It cannot be above the listing price. A percentage minimum follows later price edits; **Edit minimum** on the draft changes it.
 4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve and publish**.
 5. Browser mode: Chrome fills the eBay form live. With `DRY_RUN=true` you get a screenshot of the final page. Otherwise you get the live listing link. Mock mode: instant fake listing.
 6. `/fastforward 7`: "Day 7: price lowered from €X to €Y. Why: ...", never below the minimum.

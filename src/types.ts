@@ -28,6 +28,8 @@ export type PendingInput =
   /** Price suggestions are on screen; a typed number is the seller's own listing price. */
   | { kind: "choose_price"; confirm?: number }
   | { kind: "min_price" }
+  /** Changing the minimum at the approval step. */
+  | { kind: "edit_min" }
   | { kind: "edit_price"; confirm?: number }
   | { kind: "edit_text" };
 
@@ -71,6 +73,8 @@ export interface ItemAttributes {
   repriceStep?: number;
   /** Telegram message id of the latest preview, so it can be edited. */
   previewMessageId?: number;
+  /** Minimum as a percentage of the listing price (e.g. 90). It follows price edits. Null for a typed amount. */
+  minPct?: number | null;
   [k: string]: unknown;
 }
 

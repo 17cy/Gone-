@@ -7,6 +7,7 @@ import type { Item } from "../types.js";
 import { deps } from "./deps.js";
 import { transition } from "./machine.js";
 import { confirmListPrice } from "./price.js";
+import { minFromPct } from "../pricing/limits.js";
 
 /** Trims a title to 80 chars on a word boundary. eBay rejects longer titles. */
 export function fitTitle(t: string): string {
@@ -56,9 +57,9 @@ export function previewText(item: Item): string {
   const p = item.attributes.pricing;
   return [
     d.title,
-    `Price: ${money(d.price)}, Buy It Now. Your minimum: ${money(item.minPrice)}.`,
+    `Price: ${money(d.price)}, Buy It Now. Your minimum: ${money(item.minPrice)}${item.attributes.minPct ? ` (${item.attributes.minPct}%)` : ""}.`,
     p && p.compsUsed.length
-      ? `Market median: ${money(p.median)} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? " (demo data)" : ""}.`
+      ? `Market median: ${money(p.median == null ? null : Math.round(p.median))} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? " (demo data)" : ""}.`
       : "No market data.",
     `Condition: ${d.condition}. Category: ${d.category_suggestion}.`,
     specifics ? `Specifics: ${specifics}` : "",
@@ -84,15 +85,18 @@ export async function editPrice(itemId: string, price: number): Promise<string |
   const { store } = deps;
   const item = (await store.getItem(itemId))!;
   if (item.state !== "AWAIT_APPROVAL") return null;
-  const err = await confirmListPrice(item, price, item.minPrice ?? 0);
-  if (err) return err;
+  const pct = item.attributes.minPct ?? null;
+  const err = await confirmListPrice(item, price, pct ? null : (item.minPrice ?? 0));
+  if (err) return pct || !item.minPrice || price >= item.minPrice ? err : `${err} Or tap Edit minimum to lower it.`;
   const draft = item.attributes.draft;
+  const minPrice = pct ? minFromPct(price, pct) : item.minPrice;
   const updated = await store.updateItem(itemId, {
     startPrice: price,
     currentPrice: price,
+    minPrice,
     attributes: { pending: null, ...(draft ? { draft: { ...draft, price } } : {}) },
   });
-  await store.addEvent(itemId, "price_edit", { from: draft?.price ?? null, to: price });
+  await store.addEvent(itemId, "price_edit", { from: draft?.price ?? null, to: price, minPrice });
   await sendPreview(updated);
   return null;
 }

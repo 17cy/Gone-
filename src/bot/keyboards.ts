@@ -1,7 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import { money } from "../config.js";
 import type { ClarifyQuestion } from "../llm/schemas.js";
-import type { Suggestion } from "../pricing/limits.js";
+import { MIN_PCTS, minFromPct, type Suggestion } from "../pricing/limits.js";
 
 /*
  * Callback data (max 64 bytes): "<action>:<itemId>[:args]".
@@ -21,10 +21,11 @@ export const priceChoiceKb = (itemId: string, suggestions: Suggestion[]) => {
   return kb.text("Cancel", `cx:${itemId}`);
 };
 
-export const minPriceKb = (itemId: string, options: number[]) => {
+/** Minimum as a share of the listing price: "90% (€288)". */
+export const minPriceKb = (itemId: string, listPrice: number) => {
   const kb = new InlineKeyboard();
-  for (const n of options) kb.text(money(n), `mn:${itemId}:${n}`);
-  return kb.row().text("No minimum", `mn:${itemId}:0`);
+  for (const pct of MIN_PCTS) kb.text(`${pct}% (${money(minFromPct(listPrice, pct))})`, `mp:${itemId}:${pct}`).row();
+  return kb.text("No minimum", `mp:${itemId}:0`);
 };
 
 export const approvalKb = (itemId: string) =>
@@ -32,6 +33,8 @@ export const approvalKb = (itemId: string) =>
     .text("Approve and publish", `ap:${itemId}`)
     .row()
     .text("Edit price", `ep:${itemId}`)
+    .text("Edit minimum", `em:${itemId}`)
+    .row()
     .text("Edit text", `et:${itemId}`)
     .row()
     .text("Cancel", `cx:${itemId}`);

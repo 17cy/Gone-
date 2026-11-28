@@ -6,7 +6,7 @@ import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
 import { findUserItem, shortId, TERMINAL, transition } from "../workflow/machine.js";
-import { chooseSuggestion, setMinPrice, typedListPrice } from "../workflow/price.js";
+import { askEditMinimum, chooseSuggestion, parseMin, setMinimum, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
 import { registerDemoSeed } from "./demoSeed.js";
@@ -134,17 +134,28 @@ export function createBot() {
     bg("choose-price", () => chooseSuggestion(itemId, strategy as Strategy));
   });
 
-  bot.callbackQuery(/^mn:([\w-]+):(\d+(?:\.\d+)?)$/, async (ctx) => {
-    const [, itemId, value] = ctx.match;
+  // Minimum as a percentage of the listing price (0 = no minimum). Works before the draft and at approval.
+  bot.callbackQuery(/^mp:([\w-]+):(\d{1,3})$/, async (ctx) => {
+    const [, itemId, pct] = ctx.match;
     const item = await ownedItem(ctx, itemId);
     if (!item) return;
     await ctx.answerCallbackQuery();
-    if (item.state !== "PRICE" || item.attributes.pending?.kind !== "min_price") return; // stale button
+    const kind = item.attributes.pending?.kind;
+    const live = (item.state === "PRICE" && kind === "min_price") || (item.state === "AWAIT_APPROVAL" && kind === "edit_min");
+    if (!live) return; // stale button
     await ctx.editMessageReplyMarkup().catch(() => {});
     bg("min", async () => {
-      const err = await setMinPrice(itemId, Number(value));
+      const err = await setMinimum(itemId, { pct: Number(pct) });
       if (err) await ctx.reply(err);
     });
+  });
+
+  bot.callbackQuery(/^em:([\w-]+)$/, async (ctx) => {
+    const item = await ownedItem(ctx, ctx.match[1]);
+    if (!item) return;
+    await ctx.answerCallbackQuery();
+    if (item.state !== "AWAIT_APPROVAL") return;
+    bg("edit-min", () => askEditMinimum(item.id));
   });
 
   // ---- Approval (the only path to publishing) ----
@@ -172,7 +183,12 @@ export function createBot() {
     await ctx.answerCallbackQuery();
     if (item.state !== "AWAIT_APPROVAL") return;
     await deps.store.updateItem(item.id, { attributes: { pending: { kind: "edit_price" } } });
-    await ctx.reply(`Send the new price. Your minimum is ${money(item.minPrice)}.`);
+    const pct = item.attributes.minPct;
+    await ctx.reply(
+      pct
+        ? `Send the new price. Your minimum stays at ${pct}% of it.`
+        : `Send the new price. Your minimum is ${money(item.minPrice)}.`,
+    );
   });
 
   bot.callbackQuery(/^et:([\w-]+)$/, async (ctx) => {
@@ -223,11 +239,12 @@ export function createBot() {
           if (err) await ctx.reply(err);
         });
       }
-      case "min_price": {
-        const n = parsePrice(text);
-        if (n == null) return ctx.reply("Send just a number, for example 120, or 0 for no minimum.");
+      case "min_price":
+      case "edit_min": {
+        const input = parseMin(text);
+        if (input == null) return ctx.reply("Send an amount like 250, a percentage like 85%, or 0 for no minimum.");
         return bg("min", async () => {
-          const err = await setMinPrice(item.id, n);
+          const err = await setMinimum(item.id, input);
           if (err) await ctx.reply(err);
         });
       }
