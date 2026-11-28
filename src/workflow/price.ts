@@ -1,7 +1,7 @@
 import { buildQuery, priceItem, pricingSummary } from "../pricing/index.js";
 import { deps } from "./deps.js";
 import { runDraft } from "./draft.js";
-import { transition } from "./machine.js";
+import { guard, transition } from "./machine.js";
 
 /** PRICE: sold comps -> start price. Then DRAFT. */
 export async function runPricing(itemId: string) {
@@ -39,5 +39,5 @@ export async function runPricing(itemId: string) {
   item = await store.updateItem(itemId, { startPrice: pricing.startPrice, currentPrice: pricing.startPrice, attributes: { pricing } });
   await progress.done(pricingSummary(pricing));
   item = await transition(item, "DRAFT");
-  await runDraft(itemId);
+  await guard(itemId, "draft", () => runDraft(itemId));
 }

@@ -19,6 +19,8 @@ export interface Store {
   /** Patch shallow-merges; `attributes` is merged one level deep. */
   updateItem(id: string, patch: ItemPatch): Promise<Item>;
   listItems(userId: string): Promise<Item[]>;
+  /** Items in the given states (all users). */
+  listItemsByState(states: string[]): Promise<Item[]>;
   /** LIVE items whose next_check_at <= now. */
   listDueItems(now: Date): Promise<Item[]>;
 

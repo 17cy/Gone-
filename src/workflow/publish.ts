@@ -1,0 +1,79 @@
+import { liveKb, publishFailedKb } from "../bot/keyboards.js";
+import { config, money } from "../config.js";
+import { getMockMarketplace } from "../marketplace/index.js";
+import {
+  LoggedOutError,
+  MarketplaceError,
+  UnsupportedCategoryError,
+  type MarketplaceClient,
+} from "../marketplace/types.js";
+import type { Item } from "../types.js";
+import { deps } from "./deps.js";
+import { transition } from "./machine.js";
+import { firstCheckAt } from "./monitor.js";
+
+/**
+ * Only called from the "Approve & publish" callback of the owning user.
+ * `useMock` is the user's explicit choice after a browser failure.
+ */
+export async function approveAndPublish(item: Item, opts: { useMock?: boolean } = {}) {
+  const { store, ui } = deps;
+  if (item.state !== "AWAIT_APPROVAL") {
+    await ui.send(item.chatId, `Can't publish: the item is ${item.state}.`);
+    return;
+  }
+  const draft = item.attributes.draft;
+  if (!draft) throw new Error("No draft to publish");
+  if (item.minPrice != null && draft.price < item.minPrice) {
+    await ui.send(item.chatId, `The price ${money(draft.price)} is below your minimum ${money(item.minPrice)}. Edit the price first.`);
+    return;
+  }
+
+  const market: MarketplaceClient = opts.useMock ? getMockMarketplace() : deps.market;
+  await store.addEvent(item.id, "approved", { marketplace: market.name, dryRun: config.DRY_RUN });
+  item = await transition(item, "PUBLISHING");
+  const progress = await ui.progress(
+    item.chatId,
+    market.name === "mock" ? "Publishing (mock)…" : `Filling in the eBay form in Chrome${config.DRY_RUN ? " (dry run: I'll stop before listing)" : ""}…`,
+  );
+
+  try {
+    const res = await market.publish({ itemId: item.id, draft, photoPaths: item.attributes.photoPaths ?? [] });
+    const now = new Date();
+    item = await transition(
+      item,
+      "LIVE",
+      {
+        listingId: res.listingId,
+        listingUrl: res.url,
+        currentPrice: draft.price,
+        nextCheckAt: firstCheckAt(now, item.strategy ?? "balanced").toISOString(),
+        attributes: { liveAt: now.toISOString(), repriceStep: 0, clockOffsetDays: 0, simulatedListing: res.simulated, marketplace: market.name },
+      },
+      { listingId: res.listingId, simulated: res.simulated },
+    );
+    if (res.screenshotPath) await ui.sendPhoto(item.chatId, res.screenshotPath, "eBay review page (dry run, not listed)").catch(() => {});
+    const head = res.simulated
+      ? market.name === "mock"
+        ? `✅ Published to the mock marketplace (simulated, not on eBay).`
+        : `🧪 Dry run done: the eBay form is filled and stopped on the review page. Nothing was listed.`
+      : `✅ Live on eBay: ${res.url}`;
+    await progress.done(
+      `${head}\nPrice ${money(draft.price)}, floor ${money(item.minPrice)}. I'll check on it and lower the price on schedule, never below your floor.${res.simulated ? "\nRepricing for this item is simulated." : ""}`,
+      liveKb(item.id, res.simulated ? null : res.url),
+    );
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await store.addEvent(item.id, "error", { step: "publish", message: msg });
+    item = await transition(item, "AWAIT_APPROVAL", {}, { reason: "publish_failed" });
+    const shot = e instanceof LoggedOutError || e instanceof MarketplaceError ? e.screenshotPath : undefined;
+    if (shot) await ui.sendPhoto(item.chatId, shot, "Where it stopped").catch(() => {});
+    const text =
+      e instanceof LoggedOutError
+        ? "🔒 eBay is logged out in the automation Chrome window. Please log in there yourself, then tap Retry. I paused and didn't publish anything."
+        : e instanceof UnsupportedCategoryError
+          ? `⛔ ${msg}`
+          : `⚠️ Publishing failed: ${msg}\nNothing was listed. You can retry, or publish to the mock marketplace for the demo.`;
+    await progress.done(text, publishFailedKb(item.id));
+  }
+}

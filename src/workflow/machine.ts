@@ -64,3 +64,18 @@ export async function findUserItem(userId: string, idOrPrefix: string): Promise<
   const items = await deps.store.listItems(userId);
   return items.find((i) => i.id === idOrPrefix) ?? items.find((i) => i.id.startsWith(idOrPrefix)) ?? null;
 }
+
+/**
+ * After a restart, items caught mid-step have no running job. Put them in FAILED with a Retry
+ * button. An interrupted PUBLISHING may or may not have listed, so the user is told to check eBay.
+ */
+export async function recoverInterrupted(items: Item[]) {
+  const stepOf: Partial<Record<ItemState, Step>> = { INTAKE: "intake", PRICE: "price", DRAFT: "draft", PUBLISHING: "publish" };
+  for (const item of items) {
+    const step = stepOf[item.state];
+    if (!step) continue;
+    await transition(item, "FAILED", { attributes: { failedStep: step } }, { reason: "restart" });
+    const extra = item.state === "PUBLISHING" ? " Publishing was interrupted: check your eBay account before retrying, it may already be listed." : "";
+    await deps.ui.send(item.chatId, `⚠️ I restarted while working on an item (${step}).${extra}`, retryKb(item.id)).catch(() => {});
+  }
+}

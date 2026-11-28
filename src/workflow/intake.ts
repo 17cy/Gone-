@@ -61,7 +61,7 @@ export async function runIntake(itemId: string, progress?: { done(t: string): Pr
   else await ui.send(item.chatId, text);
 
   item = await transition(item, "CLARIFY");
-  await startClarify(itemId);
+  await guard(itemId, "clarify", () => startClarify(itemId));
 }
 
 export function intakeSummary(i: IntakeResult): string {

@@ -98,6 +98,10 @@ export class LocalStore implements Store {
       .map((x) => structuredClone(x));
   }
 
+  async listItemsByState(states: string[]) {
+    return this.data.items.filter((x) => states.includes(x.state)).map((x) => structuredClone(x));
+  }
+
   async listDueItems(now: Date) {
     return this.data.items
       .filter((x) => x.state === "LIVE" && x.nextCheckAt && new Date(x.nextCheckAt) <= now)

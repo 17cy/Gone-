@@ -4,6 +4,7 @@ import { deps } from "../workflow/deps.js";
 import { runIntake } from "../workflow/intake.js";
 import { guard, transition, type Step } from "../workflow/machine.js";
 import { runPricing } from "../workflow/price.js";
+import { runDraft, sendPreview } from "../workflow/draft.js";
 
 /** Re-runs the step that failed. One retry per tap, never a loop. */
 export async function retryItem(item: Item) {
@@ -23,8 +24,14 @@ export async function retryItem(item: Item) {
       case "price":
         await transition(item, "PRICE");
         return runPricing(item.id);
-      default:
-        await deps.ui.send(item.chatId, `Retry for ${step} isn't available yet.`);
+      case "draft":
+        await transition(item, "DRAFT");
+        return runDraft(item.id);
+      case "publish": {
+        // Publishing failures already return to AWAIT_APPROVAL; show the preview again.
+        const back = await transition(item, "AWAIT_APPROVAL");
+        return sendPreview(back);
+      }
     }
   });
 }

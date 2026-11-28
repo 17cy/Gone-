@@ -3,6 +3,7 @@ import { createBot } from "./bot/bot.js";
 import { getStore } from "./store/index.js";
 import { Ui } from "./bot/ui.js";
 import { initDeps } from "./workflow/deps.js";
+import { recoverInterrupted } from "./workflow/machine.js";
 import { getMarketplace } from "./marketplace/index.js";
 
 async function main() {
@@ -22,7 +23,8 @@ async function main() {
     ].join("  "),
   );
   const bot = createBot();
-  initDeps({ store, ui: new Ui(bot.api), market: getMarketplace() });
+  initDeps({ store, ui: new Ui(bot.api), market: await getMarketplace() });
+  await recoverInterrupted(await store.listItemsByState(["INTAKE", "PRICE", "DRAFT", "PUBLISHING"]));
   process.once("SIGINT", () => bot.stop());
   process.once("SIGTERM", () => bot.stop());
   await bot.start({ onStart: (me) => console.log(`Bot @${me.username} running (long polling)`) });
