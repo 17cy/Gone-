@@ -5,24 +5,46 @@ import type { Strategy } from "../types.js";
 import { convert, getComps } from "./comps.js";
 import { conditionGroup, priceFromComps, type PricingResult } from "./math.js";
 
-const SPEC_KEYS = /storage|capacity|size|memory|ram|edition|gen|generation/i;
+const SPEC_KEYS = /storage|capacity|size|memory|ram|edition|gen|generation|chip|processor|cpu/i;
 /** Only compact, searchable spec tokens: "128GB", "1TB", "16GB", "13-inch", "M2", "2nd gen". */
-const SPEC_TOKEN = /\b(\d+(?:\.\d+)?\s?(?:gb|tb)|\d{1,2}(?:\.\d)?\s?(?:-?inch\b|"|in\b)|m[1-4](?:\s?(?:pro|max))?\b|\d(?:st|nd|rd|th)\s?gen)/i;
+const SPEC_TOKEN = /\b(\d+(?:\.\d+)?\s?(?:gb|tb)|\d{1,2}(?:\.\d)?\s?(?:-?inch\b|"|in\b)|m[1-4](?:\s?(?:pro|max))?\b|\d(?:st|nd|rd|th)\s?gen)/gi;
 
-function specToken(value: string): string | null {
-  const m = value.match(SPEC_TOKEN);
-  return m ? m[1].replace(/\s+/g, "").replace(/-?inch$|in$/i, '"') : null;
+/**
+ * Searchable spec tokens in a value. Several GB/TB sizes ("8GB/256GB") mean RAM + storage:
+ * keep only the storage (the largest, 64GB and up), since that is what listings are sold by.
+ */
+function specTokens(value: string): string[] {
+  const all = [...value.matchAll(SPEC_TOKEN)].map((m) => m[1].replace(/\s+/g, "").replace(/-?inch$|in$/i, '"').toUpperCase());
+  const sizes = all.filter((t) => /^\d+(\.\d+)?(GB|TB)$/.test(t));
+  const gb = (t: string) => parseFloat(t) * (t.endsWith("TB") ? 1024 : 1);
+  const storage = sizes.length > 1 ? sizes.filter((t) => gb(t) >= 64).sort((x, y) => gb(y) - gb(x)).slice(0, 1) : sizes;
+  return [...all.filter((t) => !sizes.includes(t)), ...storage];
 }
 
-/** "Apple iPhone 13 128GB": brand + model + a compact storage/size token. Notes in specs are dropped. */
+/**
+ * Plain model name: no notes in brackets, no alternatives ("M2 or M3"), no hedging.
+ * "MacBook Air 13-inch (M2 or M3, exact year not confirmed)" -> "MacBook Air 13-inch".
+ */
+export function cleanModel(model: string): string {
+  return model
+    .replace(/\(.*?\)|\[.*?\]/g, " ")
+    .split(/[,;?]| or | likely | possibly | maybe | probably | exact | not confirmed| unconfirmed|\//i)[0]
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** "Apple iPhone 13 128GB": brand + clean model + up to 2 compact spec tokens. Notes are dropped. */
 export function buildQuery(intake: IntakeResult | undefined, answers: Record<string, string> = {}, fallback = ""): string {
   if (!intake) return fallback;
-  const parts = [intake.brand, intake.model ?? intake.product_name].filter(Boolean) as string[];
+  const model = cleanModel(intake.model ?? intake.product_name);
+  const parts = [intake.brand, model].filter(Boolean) as string[];
   const tokens = new Set<string>();
   // Seller answers win over what Claude read from the photos.
-  for (const [k, v] of Object.entries(answers)) if (SPEC_KEYS.test(k)) { const t = specToken(v); if (t) tokens.add(t.toUpperCase()); }
-  if (!tokens.size) for (const s of intake.key_specs) if (SPEC_KEYS.test(s.name)) { const t = specToken(s.value); if (t) tokens.add(t.toUpperCase()); }
-  parts.push(...[...tokens].slice(0, 2));
+  for (const [k, v] of Object.entries(answers)) if (SPEC_KEYS.test(k)) for (const t of specTokens(v)) tokens.add(t);
+  if (!tokens.size) for (const s of intake.key_specs) if (SPEC_KEYS.test(s.name) && !/ or |likely|possibly|\?/i.test(s.value)) for (const t of specTokens(s.value)) tokens.add(t);
+  // Size already in the model name ("13-inch") isn't repeated.
+  const inModel = model.toLowerCase().replace(/[^a-z0-9]/g, "");
+  parts.push(...[...tokens].filter((t) => !inModel.includes(t.toLowerCase().replace(/[^a-z0-9]/g, ""))).slice(0, 2));
   const seen = new Set<string>();
   return parts
     .join(" ")
