@@ -8,6 +8,7 @@ import { startItem } from "../workflow/intake.js";
 import { searchUserItems, TERMINAL, transition } from "../workflow/machine.js";
 import { askEditMinimum, chooseSuggestion, parseMin, runPricing, setMinimum, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
+import { applyReprice, parseReprice } from "../workflow/reprice.js";
 import { registerDemoCommands } from "./demoCommands.js";
 import { itemsText } from "./itemsList.js";
 import { statusText } from "./statusView.js";
@@ -34,7 +35,8 @@ async function ownedItem(ctx: Context, itemId: string): Promise<Item | null> {
 async function pendingItem(telegramId: number): Promise<Item | null> {
   const user = await deps.store.getOrCreateUser(telegramId);
   const items = await deps.store.listItems(user.id);
-  return items.find((i) => i.attributes.pending && !TERMINAL.includes(i.state)) ?? null;
+  const waiting = items.filter((i) => i.attributes.pending && !TERMINAL.includes(i.state));
+  return waiting.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 }
 
 const itemName = (i: Item) => i.attributes.draft?.title ?? i.attributes.intake?.product_name ?? "Untitled item";
@@ -218,7 +220,7 @@ export function createBot() {
 
   // ---- Free-text answers for whatever the bot is waiting on ----
   bot.on("message:text", async (ctx) => {
-    if (ctx.message.text.startsWith("/")) return ctx.reply("Unknown command. Try /demo, /items, /status or send photos.");
+    if (ctx.message.text.startsWith("/")) return ctx.reply("Unknown command. Try /demo, /items, /status, /reprice or send photos.");
     const item = await pendingItem(ctx.from.id);
     if (!item) return ctx.reply("Send me photos of something you want to sell. /items shows your items.");
     const pending = item.attributes.pending!;
@@ -255,6 +257,15 @@ export function createBot() {
       }
       case "edit_text":
         return bg("edit-text", () => editText(item.id, text));
+      case "reprice": {
+        const r = parseReprice(text, item.currentPrice ?? item.startPrice ?? 0);
+        if (r == null) return ctx.reply("Send an amount like 150, or a percentage like -8% or +5%.");
+        if ("error" in r) return ctx.reply(r.error);
+        return bg("reprice", async () => {
+          const err = await applyReprice(item.id, r.price);
+          if (err) await ctx.reply(err);
+        });
+      }
     }
   });
 

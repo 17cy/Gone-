@@ -2,9 +2,10 @@ import type { Bot, Context } from "grammy";
 import { money } from "../config.js";
 import type { Item } from "../types.js";
 import { deps } from "../workflow/deps.js";
-import { findUserItem, transition } from "../workflow/machine.js";
-import { daysListed, fastForward, runDueChecks } from "../workflow/monitor.js";
+import { findUserItem, searchUserItems, transition } from "../workflow/machine.js";
+import { daysListed } from "../workflow/monitor.js";
 import { respondToOffer, simulateOffer } from "../workflow/offers.js";
+import { applyReprice, askReprice } from "../workflow/reprice.js";
 
 const bg = (fn: () => Promise<unknown>) => void fn().catch((e) => console.error("[demo]", e));
 
@@ -33,23 +34,43 @@ async function owned(ctx: Context, itemId: string): Promise<Item | null> {
 }
 
 export function registerDemoCommands(bot: Bot) {
-  // /fastforward <days> [itemId]
-  bot.command("fastforward", async (ctx) => {
-    const [daysArg, idArg] = ctx.match.trim().split(/\s+/);
-    const days = Number(daysArg);
-    if (!Number.isFinite(days) || days <= 0 || days > 60) return ctx.reply("Usage: /fastforward <days> [item id], e.g. /fastforward 7");
-    const item = await liveItem(ctx, idArg);
+  // /reprice [keyword]: change a live listing's price by hand.
+  bot.command("reprice", async (ctx) => {
+    const user = await deps.store.getOrCreateUser(ctx.from!.id);
+    const arg = ctx.match.trim();
+    const pool = arg ? await searchUserItems(user.id, arg) : await deps.store.listItems(user.id);
+    const live = pool.filter((i) => i.state === "LIVE");
+    if (!live.length) {
+      return ctx.reply(
+        arg && pool.length
+          ? `"${arg}" isn't listed right now, so its price can't be changed.`
+          : arg
+            ? `Nothing matches "${arg}". /items shows your items.`
+            : "You have no listed items. /items shows your items.",
+      );
+    }
+    if (live.length > 1)
+      await ctx.reply(`${live.length} listed items match${arg ? ` "${arg}"` : ""}. This is the newest; add a word to pick another, e.g. /reprice ${arg || "macbook"} 256gb.`);
+    bg(() => askReprice(live[0]));
+  });
+
+  bot.callbackQuery(/^rv:([\w-]+):(\d+(?:\.\d+)?)$/, async (ctx) => {
+    const item = await owned(ctx, ctx.match[1]);
     if (!item) return;
-    await fastForward(item, days);
-    const updated = (await deps.store.getItem(item.id))!;
-    await ctx.reply(`Simulated: moved the item's clock forward ${days} day(s). Listed for ${daysListed(updated)} day(s) now. Running due checks.`);
+    if (item.attributes.pending?.kind !== "reprice") return;
+    await ctx.editMessageReplyMarkup().catch(() => {});
     bg(async () => {
-      const n = await runDueChecks();
-      if (n === 0) {
-        const after = (await deps.store.getItem(item.id))!;
-        await ctx.reply(`Nothing due yet. Next check on day ${Math.round((Date.parse(after.nextCheckAt ?? "") - Date.parse(after.attributes.liveAt!)) / 86400_000 + (after.attributes.clockOffsetDays ?? 0))}.`);
-      }
+      const err = await applyReprice(item.id, Number(ctx.match[2]));
+      if (err) await ctx.reply(err);
     });
+  });
+
+  bot.callbackQuery(/^rk:([\w-]+)$/, async (ctx) => {
+    const item = await owned(ctx, ctx.match[1]);
+    if (!item) return;
+    if (item.attributes.pending?.kind === "reprice") await deps.store.updateItem(item.id, { attributes: { pending: null } });
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    await ctx.reply(`Price stays at ${money(item.currentPrice ?? item.startPrice)}.`);
   });
 
   // /simulate_offer [amount] [itemId]
@@ -75,7 +96,7 @@ export function registerDemoCommands(bot: Bot) {
     const item = await owned(ctx, ctx.match[1]);
     if (!item) return;
     await ctx.reply(
-      `${item.attributes.draft?.title ?? "Item"}\n${item.state} · ${money(item.currentPrice)} (minimum ${money(item.minPrice)}) · listed ${daysListed(item)} day(s)${item.attributes.simulatedListing ? " · simulated listing" : ""}\n/status ${item.id.slice(0, 6)} for the full timeline.`,
+      `${item.attributes.draft?.title ?? "Item"}\n${item.state} · ${money(item.currentPrice)} (minimum ${money(item.minPrice)}) · listed ${daysListed(item)} day(s)${item.attributes.simulatedListing ? " · simulated listing" : ""}\n/status shows the full timeline.`,
     );
   });
 

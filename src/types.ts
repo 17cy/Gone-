@@ -31,7 +31,9 @@ export type PendingInput =
   /** Changing the minimum at the approval step. */
   | { kind: "edit_min" }
   | { kind: "edit_price"; confirm?: number }
-  | { kind: "edit_text" };
+  | { kind: "edit_text" }
+  /** /reprice on a live listing: a typed amount or percentage. */
+  | { kind: "reprice" };
 
 export interface Item {
   id: string;

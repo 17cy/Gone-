@@ -32,7 +32,7 @@ async function main() {
       { command: "demo", description: "A quick example on how it works" },
       { command: "items", description: "Your items with status and price" },
       { command: "status", description: "Check for specific item: /status (keyword)" },
-      { command: "fastforward", description: "Demo: move an item's clock, e.g. /fastforward 7" },
+      { command: "reprice", description: "To modify listing price: /reprice (keyword)" },
       { command: "simulate_offer", description: "Demo: fake buyer offer, e.g. /simulate_offer 200" },
     ])
     .catch((e) => console.warn("setMyCommands failed:", e.message));

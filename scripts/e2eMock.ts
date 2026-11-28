@@ -150,6 +150,31 @@ assert.equal(adviseOffer(270, 279, 230).action, "accept");
 const c = adviseOffer(240, 279, 230);
 assert.ok(c.action === "counter" && c.counter >= 230);
 
+step("/reprice: options, typed amount and percentage");
+{
+  const { repriceOptions, parseReprice, askReprice, applyReprice } = await import("../src/workflow/reprice.js");
+  // 279 with minimum 230: -10% (251) and -5% (265) are allowed, all four options shown.
+  assert.deepEqual(repriceOptions(279, 230).map((o) => o.price), [251, 265, 293, 307]);
+  // Minimum 260: -10% (251) would cross it, so it is hidden.
+  assert.deepEqual(repriceOptions(279, 260).map((o) => o.pct), [-5, 5, 10]);
+  assert.deepEqual(parseReprice("-8%", 279), { price: 257 });
+  assert.deepEqual(parseReprice("+5%", 279), { price: 293 });
+  assert.ok("error" in parseReprice("8%", 279)!, "unsigned % asks lower or raise");
+  assert.deepEqual(parseReprice("€265", 279), { price: 265 });
+  assert.equal(parseReprice("cheaper", 279), null);
+  await askReprice(item);
+  assert.equal((await get(item.id)).attributes.pending?.kind, "reprice");
+  assert.match((await applyReprice(item.id, 200)) ?? "", /below your minimum/);
+  assert.match((await applyReprice(item.id, 1_000_000)) ?? "", /far above|too high/);
+  assert.equal(await applyReprice(item.id, 265), null);
+  item = await get(item.id);
+  assert.equal(item.currentPrice, 265);
+  assert.equal(item.attributes.pending ?? null, null);
+  // Back to 279 so the scheduled drops below start from the same price.
+  await applyReprice(item.id, 279);
+  item = await get(item.id);
+}
+
 step("/fastforward 7");
 await fastForward(item, 7);
 assert.ok((await runDueChecks()) >= 1);

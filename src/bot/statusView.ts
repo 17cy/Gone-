@@ -106,9 +106,11 @@ export function timeline(item: Item, events: Event[]): string[] {
         openOffers.length = 0; // older offers without a reply stay as they are
         break;
       }
-      case "price_change":
-        add(e.createdAt, `Price lowered from ${money(Number(p.from))} to ${money(Number(p.to))}`);
+      case "price_change": {
+        const dir = Number(p.to) > Number(p.from) ? "raised" : "lowered";
+        add(e.createdAt, `Price ${dir} from ${money(Number(p.from))} to ${money(Number(p.to))}${p.manual ? " by you" : ""}`);
         break;
+      }
       case "price_hold":
         add(e.createdAt, `No sale yet, price stays at your minimum ${money(Number(p.price))}`);
         break;

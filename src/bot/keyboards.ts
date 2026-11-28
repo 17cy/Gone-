@@ -60,7 +60,18 @@ export const offerKb = (itemId: string, amount: number, counter: number | null) 
   return kb.text("Decline", `od:${itemId}:${amount}`);
 };
 
-export const liveKb = (itemId: string, url: string | null) => {
+/** /reprice: "-10% (€516)" ... plus Keep price. */
+export const repriceKb = (itemId: string, options: { pct: number; price: number }[]) => {
+  const kb = new InlineKeyboard();
+  options.forEach((o, i) => {
+    kb.text(`${o.pct > 0 ? "+" : ""}${o.pct}% (${money(o.price)})`, `rv:${itemId}:${o.price}`);
+    if (i % 2 === 1) kb.row();
+  });
+  if (options.length % 2 === 1) kb.row();
+  return kb.text("Keep the price", `rk:${itemId}`);
+};
+
+export const liveKb =(itemId: string, url: string | null) => {
   const kb = new InlineKeyboard();
   if (url && url.startsWith("http")) kb.url("Open listing", url).row();
   return kb.text("Status", `ss:${itemId}`).text("End listing", `en:${itemId}`);
