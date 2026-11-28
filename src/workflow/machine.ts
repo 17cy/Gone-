@@ -68,6 +68,23 @@ export async function findUserItem(userId: string, idOrPrefix: string): Promise<
 }
 
 /**
+ * Items whose name has every word of the keyword ("macbook", "iphone 15"), newest first.
+ * An item id or id prefix also works.
+ */
+export async function searchUserItems(userId: string, keyword: string): Promise<Item[]> {
+  const items = await deps.store.listItems(userId);
+  const byId = items.find((i) => i.id === keyword) ?? (keyword.length >= 4 ? items.find((i) => i.id.startsWith(keyword)) : undefined);
+  if (byId) return [byId];
+  const words = keyword.toLowerCase().split(/\s+/).filter(Boolean);
+  const text = (i: Item) =>
+    [i.attributes.draft?.title, i.attributes.intake?.product_name, i.attributes.intake?.brand, i.attributes.intake?.model, i.brand, i.model]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+  return items.filter((i) => words.every((w) => text(i).includes(w)));
+}
+
+/**
  * After a restart, items caught mid-step have no running job. Put them in FAILED with a Retry
  * button. An interrupted PUBLISHING may or may not have listed, so the user is told to check eBay.
  */

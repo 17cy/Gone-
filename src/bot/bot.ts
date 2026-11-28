@@ -5,7 +5,7 @@ import { answerQuestion, askFreeAnswer, parsePrice } from "../workflow/clarify.j
 import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
-import { findUserItem, TERMINAL, transition } from "../workflow/machine.js";
+import { searchUserItems, TERMINAL, transition } from "../workflow/machine.js";
 import { askEditMinimum, chooseSuggestion, parseMin, runPricing, setMinimum, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
@@ -72,16 +72,18 @@ export function createBot() {
     const user = await deps.store.getOrCreateUser(ctx.from!.id);
     const items = (await deps.store.listItems(user.id)).slice(0, 30);
     if (!items.length) return ctx.reply("No items yet. Send photos to start.");
-    await ctx.reply(`${itemsText(items, itemName)}\n\n/status shows your latest item's timeline.`);
+    await ctx.reply(`${itemsText(items, itemName)}\n\nType /status and a keyword to see one item, e.g. /status macbook.`);
   });
 
   bot.command("status", async (ctx) => {
     const user = await deps.store.getOrCreateUser(ctx.from!.id);
     const arg = ctx.match.trim();
-    const item = arg ? await findUserItem(user.id, arg) : (await deps.store.listItems(user.id))[0];
-    if (!item) return ctx.reply("Item not found. /items shows your items.");
+    const matches = arg ? await searchUserItems(user.id, arg) : (await deps.store.listItems(user.id)).slice(0, 1);
+    const item = matches[0];
+    if (!item) return ctx.reply(arg ? `Nothing matches "${arg}". /items shows your items.` : "No items yet. Send photos to start.");
     const events = await deps.store.listEvents(item.id);
-    await ctx.reply(statusText(item, events, itemName(item)));
+    const more = matches.length > 1 ? `\n\n${matches.length - 1} more item${matches.length > 2 ? "s" : ""} match "${arg}". This is the newest; add a word to narrow it down, e.g. /status ${arg} 256gb.` : "";
+    await ctx.reply(statusText(item, events, itemName(item)) + more);
   });
 
   registerDemoCommands(bot);

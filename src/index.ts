@@ -29,9 +29,9 @@ async function main() {
   await bot.api
     .setMyCommands([
       { command: "start", description: "What Gone! does" },
-      { command: "demo", description: "Load a ready-made example item" },
+      { command: "demo", description: "A quick example on how it works" },
       { command: "items", description: "Your items with status and price" },
-      { command: "status", description: "Timeline of your latest item" },
+      { command: "status", description: "Check for specific item: /status (keyword)" },
       { command: "fastforward", description: "Demo: move an item's clock, e.g. /fastforward 7" },
       { command: "simulate_offer", description: "Demo: fake buyer offer, e.g. /simulate_offer 200" },
     ])
