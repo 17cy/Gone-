@@ -15,7 +15,8 @@
     "e2e:mock": "tsx scripts/e2eMock.ts",
     "draft:sample": "tsx scripts/draftSample.ts",
     "browser:dryrun": "tsx scripts/browserDryrun.ts",
-    "chrome": "tsx scripts/launchChrome.ts"
+    "chrome": "tsx scripts/launchChrome.ts",
+    "avatar": "tsx scripts/setAvatar.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
