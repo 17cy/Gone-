@@ -1,0 +1,73 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const bool = (def: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === "" ? def : ["1", "true", "yes", "on"].includes(v.toLowerCase())));
+
+const optStr = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() !== "" ? v.trim() : undefined));
+
+const csv = z
+  .string()
+  .optional()
+  .transform((v) =>
+    (v ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
+const EnvSchema = z.object({
+  TELEGRAM_BOT_TOKEN: z.string().min(1, "TELEGRAM_BOT_TOKEN is required"),
+  ALLOWED_USER_IDS: csv.transform((ids) => ids.map(Number).filter((n) => Number.isFinite(n))),
+
+  ANTHROPIC_API_KEY: optStr,
+  ANTHROPIC_MODEL: optStr.transform((v) => v ?? "claude-opus-5-5"),
+
+  APIFY_TOKEN: optStr,
+  APIFY_SOLD_ACTOR_ID: optStr,
+  APIFY_SOLD_ACTOR_ID_FALLBACK: optStr,
+  PRICE_SITES: csv.transform((s) => (s.length ? s : ["ebay.co.uk", "ebay.ie"])),
+
+  SUPABASE_URL: optStr,
+  SUPABASE_SERVICE_KEY: optStr,
+  SUPABASE_BUCKET: optStr.transform((v) => v ?? "item-photos"),
+
+  MARKETPLACE_MODE: z.enum(["mock", "browser"]).default("mock"),
+  DRY_RUN: bool(true),
+  EBAY_SITE: optStr.transform((v) => v ?? "ebay.ie"),
+  EBAY_PROFILE_DIR: optStr.transform((v) => v ?? "./.chrome-ebay-profile"),
+  CDP_PORT: optStr.transform((v) => Number(v ?? 9222)),
+  CHROME_PATH: optStr,
+});
+
+export type Config = z.infer<typeof EnvSchema>;
+
+function load(): Config {
+  const parsed = EnvSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
+    console.error(`Invalid configuration (see .env.example):\n${msg}`);
+    process.exit(1);
+  }
+  return parsed.data;
+}
+
+export const config = load();
+
+/** Currency of the site we list on. */
+export const currencyFor = (site: string) => (site.endsWith(".co.uk") ? "GBP" : site.endsWith(".com") ? "USD" : "EUR");
+export const currencySymbol = (site: string) => ({ GBP: "£", USD: "$", EUR: "€" })[currencyFor(site)];
+export const money = (n: number | null | undefined, site = config.EBAY_SITE) =>
+  n == null ? "?" : `${currencySymbol(site)}${n.toFixed(n % 1 === 0 ? 0 : 2)}`;
+
+export const features = {
+  llm: () => Boolean(config.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
+  apify: () => Boolean(config.APIFY_TOKEN && config.APIFY_SOLD_ACTOR_ID),
+  supabase: () => Boolean(config.SUPABASE_URL && config.SUPABASE_SERVICE_KEY),
+};
