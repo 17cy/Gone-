@@ -37,30 +37,79 @@ export function buildQuery(intake: IntakeResult | undefined, answers: Record<str
     .slice(0, 60);
 }
 
-/** Words that mean a different variant or not the item itself, unless the query has them too. */
-const VARIANT_WORDS = ["pro", "max", "plus", "mini", "ultra", "lite", "case", "cover", "screen protector", "box only", "empty box", "charger only", "replacement", "housing"];
+/** Words that mean a different variant, a bundle or not the item itself, unless the query has them too. */
+const VARIANT_WORDS = ["pro", "max", "plus", "mini", "ultra", "lite", "fe", "bundle", "screen protector", "box only", "empty box", "charger only", "replacement", "housing", "spare part", "logic board", "motherboard"];
+
+/** "Ear Pads for Sony WH-1000XM4": an accessory for the product, not the product. */
+const ACCESSORY_LEAD = / (for|fits|compatible with) /;
 
 /** Shop listings that cover many variants ("All Colours", "All Storage Sizes"): not one exact model. */
 const MULTI_VARIANT = /\ball\s+(storage|sizes|capacities|colou?rs|models|grades)\b/i;
-const STORAGE = /(\d+)\s?(gb|tb)\b/gi;
-
-const words = (s: string) => ` ${s.toLowerCase().replace(/(\d+)\s+(gb|tb)\b/g, "$1$2").replace(/[^a-z0-9]+/g, " ")} `;
 
 /**
- * Exact model only: every word of the query (model, number, storage) is in the title. The brand
- * may be missing from titles. No other variants (pro/max/...), no accessories, and no listing
- * that sells several storage sizes or "all colours" at once.
+ * Normalised words: "128 GB" -> 128gb, '13.6"' / "13-inch" / "13in" -> 13in, "WH-1000XM4" -> wh1000xm4.
+ */
+function words(s: string): string {
+  const t = s
+    .toLowerCase()
+    .replace(/(\d+)\s+(gb|tb)\b/g, "$1$2")
+    .replace(/\b(\d{1,2})(?:[.,]\d+)?\s*(?:-|\s)?\s*(?:inch(?:es)?\b|in\b|["”″])/g, " $1in ")
+    .replace(/([a-z0-9])-(?=[a-z0-9])/g, "$1")
+    .replace(/[^a-z0-9]+/g, " ");
+  return ` ${t.trim()} `;
+}
+
+/** Distinct storage sizes (64GB and up, or TB). RAM (8GB, 16GB) is not counted. */
+function storageSizes(normTitle: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of normTitle.matchAll(/(?<= )(\d+)(gb|tb)(?= )/g)) if (m[2] === "tb" || Number(m[1]) >= 64) out.add(m[1] + m[2]);
+  return out;
+}
+
+/** True if the title also names a sibling model ("S22 - S23 - S24", "M3", "iPhone 13/14/15"). */
+function namesOtherModel(t: string, q: string): boolean {
+  const qw = q.trim().split(" ");
+  for (let i = 0; i < qw.length; i++) {
+    const w = qw[i];
+    const code = w.match(/^([a-z]+)(\d+)$/); // s23, m2, a15
+    if (code) {
+      const re = new RegExp(` ${code[1]}(\\d+) `, "g");
+      for (const m of t.matchAll(re)) if (m[1] !== code[2]) return true;
+    }
+    if (/^\d{1,2}$/.test(w) && i > 0 && /^[a-z]+$/.test(qw[i - 1])) {
+      // "iphone 15": any "iphone 13 14 ..." in the title names other models.
+      const re = new RegExp(` ${qw[i - 1]} ((?:\\d{1,2} )+)`, "g");
+      for (const m of t.matchAll(re)) if (m[1].trim().split(" ").some((n) => n !== w)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Exact model only. Every word of the query (model, number, storage) is in the title; the brand
+ * may be missing, and a screen size only has to match when the title states one. Rejected:
+ * other variants (pro/max/fe/...), bundles, accessories "for" the product, listings that name
+ * other models, and shop listings selling several storage sizes or "all colours" at once.
  */
 export function isSameProduct(title: string, query: string, brand?: string | null): boolean {
   const t = words(title);
   const q = words(query);
   if (VARIANT_WORDS.some((w) => t.includes(` ${w} `) && !q.includes(` ${w} `))) return false;
+  if (MULTI_VARIANT.test(title)) return false;
   const skip = brand ? words(brand).trim() : "";
   const required = q.trim().split(" ").filter((w) => w && w !== skip);
-  if (!required.every((w) => t.includes(` ${w} `))) return false;
-  if (MULTI_VARIANT.test(title)) return false;
-  const sizes = new Set([...title.matchAll(STORAGE)].map((m) => `${m[1]}${m[2]}`.toLowerCase()));
-  return sizes.size <= 1;
+  const titleHasSize = / \d{1,2}in /.test(t);
+  for (const w of required) {
+    if (/^\d{1,2}in$/.test(w) && !titleHasSize) continue;
+    if (!t.includes(` ${w} `)) return false;
+  }
+  const lead = t.match(ACCESSORY_LEAD);
+  if (lead) {
+    const firstModelWord = Math.min(...required.map((w) => t.indexOf(` ${w} `)).filter((i) => i >= 0));
+    if (lead.index! < firstModelWord) return false;
+  }
+  if (namesOtherModel(t, q)) return false;
+  return storageSizes(t).size <= 1;
 }
 
 export async function priceItem(args: {
