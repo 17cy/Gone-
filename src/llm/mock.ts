@@ -33,12 +33,12 @@ export const MOCK_OUTPUTS: Record<string, unknown> = {
     ],
     condition: "good",
     description:
-      "Apple iPhone 13, 128GB, Midnight.\nGood used condition: light scratches on the frame, screen is clean.\nEverything works, including Face ID and cameras.\nIncludes the phone only (no box or charger).",
+      "I'm selling my iPhone 13 in Midnight. It works fine.\n\nWhat you get\n- Apple iPhone 13, 128GB, Midnight\n\nCondition\nIt's in good used condition. The screen is clean, and there are light scratches on the frame. Everything works, including Face ID and the cameras. The box and charger are not included.",
     search_keywords: ["iphone 13", "128gb", "unlocked"],
   },
   edit_text: {
     title: "Apple iPhone 13 128GB Midnight Unlocked - Good Condition",
-    description: "Apple iPhone 13, 128GB, Midnight. Unlocked.\nGood used condition with light frame scratches.\nPhone only.",
+    description: "I'm selling my iPhone 13 in Midnight.\n\nWhat you get\n- Apple iPhone 13, 128GB, Midnight, unlocked\n\nCondition\nGood used condition with light scratches on the frame. Phone only.",
   },
   traction: {
     action: "lower_price",

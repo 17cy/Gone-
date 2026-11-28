@@ -47,7 +47,7 @@ export const ListingDraft = z.object({
   category_suggestion: z.string().describe("eBay category path, e.g. 'Cell Phones & Smartphones'"),
   item_specifics: z.array(z.object({ name: z.string(), value: z.string() })),
   condition: Condition,
-  description: z.string().describe("Honest description, short paragraphs or bullet lines, plain text"),
+  description: z.string().describe("First-person seller description: short opening, 'What you get' bullets, 'Condition' paragraph. Plain text."),
   search_keywords: z.array(z.string()).describe("Keywords a buyer would search for"),
 });
 export type ListingDraft = z.infer<typeof ListingDraft> & { price: number; format: "FIXED_PRICE" };
