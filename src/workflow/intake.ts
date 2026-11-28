@@ -1,4 +1,5 @@
 import path from "node:path";
+import { tooSmallForEbay } from "../imageSize.js";
 import { callStructured, imageBlocks } from "../llm/client.js";
 import { INTAKE_SYSTEM } from "../llm/prompts.js";
 import { IntakeResult } from "../llm/schemas.js";
@@ -17,12 +18,28 @@ export async function startItem(chatId: number, telegramUserId: number, fileIds:
     const progress = await ui.progress(chatId, `Got ${fileIds.length} photo(s). Looking at them...`);
     const photoPaths: string[] = [];
     const photoUrls: string[] = [];
+    let tooSmall = 0;
     for (const [i, fid] of fileIds.entries()) {
       const dest = path.join("data", "photos", item.id, `${i}.jpg`);
       const buf = await ui.download(fid, dest);
+      // eBay refuses small photos at the very end, so leave them out now.
+      if (tooSmallForEbay(buf)) {
+        tooSmall++;
+        continue;
+      }
       photoPaths.push(dest);
-      const url = await store.uploadPhoto(item.id, i, buf);
+      const url = await store.uploadPhoto(item.id, photoPaths.length - 1, buf);
       if (url) photoUrls.push(url);
+    }
+    if (!photoPaths.length) {
+      await store.addEvent(item.id, "photos_too_small", { photos: fileIds.length });
+      await progress.done(`${fileIds.length === 1 ? "This photo is" : "These photos are"} too small for eBay. Please send bigger ones.`);
+      await transition(item, "CANCELLED");
+      return;
+    }
+    if (tooSmall) {
+      await store.addEvent(item.id, "photos_too_small", { photos: tooSmall });
+      await ui.send(chatId, `${tooSmall === 1 ? "1 photo was" : `${tooSmall} photos were`} too small for eBay, so I left ${tooSmall === 1 ? "it" : "them"} out.`);
     }
     await store.updateItem(item.id, { photoUrls, attributes: { photoPaths } });
     await runIntake(item.id, progress);

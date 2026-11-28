@@ -232,9 +232,11 @@ export class EbayBrowserClient implements MarketplaceClient {
         await selectAll.click().catch(() => {});
         await pause(300, 450);
       }
-      // Then best effort on plain text fields only; a field we can't handle never stops the run.
+      // Then the draft's specifics: eBay's dropdowns first, plain text fields otherwise. A field we can't
+      // handle never stops the run here; required ones left empty are checked below.
       for (const spec of draft.item_specifics.slice(0, 12)) {
         try {
+          if (await this.fillDropdownSpecific(page, spec.name, spec.value)) continue;
           const field = await this.find(page, S.specific(spec.name), 250);
           if (!field) continue;
           const info = await field.evaluate((el) => ({ tag: el.tagName.toLowerCase(), type: (el as HTMLInputElement).type ?? "" })).catch(() => null);
@@ -248,6 +250,15 @@ export class EbayBrowserClient implements MarketplaceClient {
         }
       }
       await shot("specifics");
+      // eBay refuses the listing with a required detail empty: stop with a clear message instead.
+      const missing = await this.emptyRequiredSpecifics(page);
+      if (missing.length) {
+        console.log(`[ebay] required details still empty: ${missing.join(", ")}`);
+        if (!config.DRY_RUN) {
+          const err = await shot("missing-specifics");
+          throw new MarketplaceError(`eBay needs ${listWords(missing)} for this item, and I don't know ${missing.length === 1 ? "it" : "them"} yet.`, err);
+        }
+      }
 
       // 7. Condition on the form (if it wasn't asked before)
       if (!conditionChosen) await this.pickCondition(page, draft.condition);
@@ -298,12 +309,20 @@ export class EbayBrowserClient implements MarketplaceClient {
       await shot("delivery");
 
       const photos = Math.min(input.photoPaths.length, 12);
-      const uploaded = await this.waitForPhotos(page, photos, uploadStarted);
-      console.log(`[ebay] photos: ${uploaded ? `${photos} uploaded` : "upload not confirmed"} after ${Date.now() - uploadStarted} ms`);
-      // Never list with photos still uploading: the listing could go live without them.
+      const upload = await this.waitForPhotos(page, photos, uploadStarted);
+      const uploaded = upload === true;
+      console.log(
+        `[ebay] photos: ${uploaded ? `${photos} uploaded` : typeof upload === "string" ? `refused (${upload})` : "upload not confirmed"} after ${Date.now() - uploadStarted} ms`,
+      );
+      // Never list with photos missing or still uploading: the listing could go live without them.
       if (!uploaded && !config.DRY_RUN) {
-        await shot("error-photos");
-        throw new MarketplaceError("eBay didn't confirm the photos finished uploading within 20 seconds, so I didn't list it.");
+        const err = await shot("error-photos");
+        throw new MarketplaceError(
+          typeof upload === "string"
+            ? `eBay refused a photo: ${upload}. Send a bigger, clearer photo and try again.`
+            : "eBay didn't confirm the photos finished uploading within 20 seconds, so I didn't list it.",
+          err,
+        );
       }
       await this.checkDescription(page, draft.description, shot);
       const review = await shot("review");
@@ -372,9 +391,19 @@ export class EbayBrowserClient implements MarketplaceClient {
    * Waits until eBay's photo counter shows all photos ("3/25") with no upload still in progress,
    * instead of a fixed 4 s. At least 1.5 s after the upload started, at most 20 s.
    */
-  private async waitForPhotos(page: Page, count: number, started: number): Promise<boolean> {
+  /** True when every photo is on eBay's image server; eBay's reason if it refused one; false on timeout. */
+  private async waitForPhotos(page: Page, count: number, started: number): Promise<boolean | string> {
     const deadline = started + 20_000;
     while (Date.now() < deadline) {
+      // "1 photo failed to upload" with the reason under the photo, e.g. "Must be over 500 pixels wide".
+      const refused = await page
+        .evaluate(() => {
+          const t = document.body.innerText;
+          if (!/photos? failed to upload/i.test(t)) return null;
+          return t.match(/\n(Must be [^\n]{3,80})\n/i)?.[1]?.trim() ?? "it failed to upload";
+        })
+        .catch(() => null);
+      if (refused) return refused;
       const done =
         Date.now() - started >= 300 &&
         (await page
@@ -425,7 +454,13 @@ export class EbayBrowserClient implements MarketplaceClient {
   private async fillDelivery(page: Page, delivery: "post" | "both" | "collect", cost: number): Promise<boolean> {
     try {
       const card = { post: /^postage only$/i, both: /^postage and local collection$/i, collect: /^local collection only$/i }[delivery];
+      // The section can show grey placeholders for a while (it reloads after item specifics change,
+      // and may only load once on screen): bring the heading into view, then wait for the cards.
+      await page.getByText(/^DELIVERY$/).first().scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
       const cardEl = page.getByText(card).first();
+      const t0 = Date.now();
+      await cardEl.waitFor({ state: "visible", timeout: 15_000 });
+      if (Date.now() - t0 > 1000) console.log(`[ebay] delivery section loaded after ${Date.now() - t0} ms`);
       await cardEl.scrollIntoViewIfNeeded({ timeout: 5000 });
       await cardEl.click();
       await pause(250, 400);
@@ -474,6 +509,45 @@ export class EbayBrowserClient implements MarketplaceClient {
       console.warn(`[ebay] delivery: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
       return false;
     }
+  }
+
+  /**
+   * An item specific that eBay shows as a dropdown (button name="attributes.<Name>"): open it, type
+   * the value in its search box, pick the exact option or keep the typed value. False if there is
+   * no such dropdown; true if it ends up filled (or already was).
+   */
+  private async fillDropdownSpecific(page: Page, name: string, value: string): Promise<boolean> {
+    const btn = page.locator(`button[name="attributes.${name.replace(/["\\]/g, "\\$&")}"]`).first();
+    if (!(await btn.count())) return false;
+    const filled = async () => Boolean((await btn.textContent().catch(() => ""))?.trim());
+    if (await filled()) return true;
+    await btn.scrollIntoViewIfNeeded({ timeout: 3000 });
+    await btn.click({ timeout: 3000 });
+    await page.locator("input[name^='search-box-attributes']:focus").first().waitFor({ state: "visible", timeout: 2000 });
+    await page.keyboard.type(value.slice(0, 65), { delay: 15 });
+    const exact = new RegExp(`^\\s*${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "i");
+    const opt = page.getByRole("menuitemradio", { name: exact }).first();
+    if (await opt.waitFor({ state: "visible", timeout: 900 }).then(() => true).catch(() => false)) await opt.click();
+    else await page.keyboard.press("Enter"); // "Search or enter your own": keep the typed value
+    await pause();
+    if ((await btn.getAttribute("aria-expanded").catch(() => null)) === "true") await page.keyboard.press("Escape");
+    const ok = await filled();
+    console.log(`[ebay] specific ${name}: ${ok ? "set" : "not set"}`);
+    return ok;
+  }
+
+  /** Names of the "Required" item specifics (above "Additional (optional)") that are still empty. */
+  private async emptyRequiredSpecifics(page: Page): Promise<string[]> {
+    return page
+      .evaluate(() => {
+        const marker = [...document.querySelectorAll("h2,h3,h4,div,span,p")].find((e) => /^Additional\s*\(optional\)$/i.test((e.textContent ?? "").trim()));
+        if (!marker) return [];
+        return [...document.querySelectorAll("button[name^='attributes.']")]
+          .filter((b) => b.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .filter((b) => !(b.textContent ?? "").trim())
+          .map((b) => (b.getAttribute("name") ?? "").replace(/^attributes\./, ""));
+      })
+      .catch(() => []);
   }
 
   /** The form already shows the right condition (e.g. from the condition id in the URL). */
@@ -586,4 +660,9 @@ export class EbayBrowserClient implements MarketplaceClient {
   async getStatus(): Promise<ListingStatus> {
     return { state: "unknown" };
   }
+}
+
+/** ["Colour"] -> "Colour"; ["Brand", "Colour"] -> "Brand and Colour"; three or more -> "A, B and C". */
+function listWords(words: string[]): string {
+  return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
