@@ -28,7 +28,8 @@ async function main() {
   await recoverInterrupted(await store.listItemsByState(["INTAKE", "PRICE", "DRAFT", "PUBLISHING"]));
   await bot.api
     .setMyCommands([
-      { command: "start", description: "What this bot does" },
+      { command: "start", description: "What Gone! does" },
+      { command: "demo", description: "Load a ready-made example item" },
       { command: "items", description: "Your items with status and price" },
       { command: "status", description: "Timeline of an item: /status <id>" },
       { command: "fastforward", description: "Demo: move an item's clock, e.g. /fastforward 7" },
@@ -42,7 +43,7 @@ async function main() {
   };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-  await bot.start({ onStart: (me) => console.log(`Bot @${me.username} running (long polling)`) });
+  await bot.start({ onStart: (me) => console.log(`Gone! bot @${me.username} running (long polling)`) });
 }
 
 main().catch((e) => {

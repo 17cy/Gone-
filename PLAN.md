@@ -288,7 +288,7 @@ DB_PATH=./gone.db
 The fee values are placeholders. Check what applies to your account.
 
 **Hand setup (start now):**
-1. **BotFather:** `/newbot` → "Gone!" → copy the token. Run `/setcommands` with `start`, `demo`, `reset`. Get your chat ID for `ADMIN_CHAT_IDS`.
+1. **BotFather:** `/newbot` → "Gone!" → copy the token. Run `/setcommands` with `start`, `demo`, `items`, `status`, `fastforward`, `simulate_offer`. Get your chat ID for `ADMIN_CHAT_IDS`.
 2. **eBay.ie seller account:** make sure the account you'll use **can list right now**. A new seller may hit payout setup or ID verification that takes time. Do one manual test listing today and end it.
 3. **Anthropic:** API key, spend limit about €20.
 4. **Repo:** `C:\dev\gone`, `git init`, private GitHub repo.

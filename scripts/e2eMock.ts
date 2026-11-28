@@ -121,6 +121,28 @@ assert.equal(item.state, "ENDED");
 
 const events = await store.listEvents(item.id);
 console.log(`\n${events.length} events: ${[...new Set(events.map((e) => e.type))].join(", ")}`);
+// ---- /demo seed: ready-made item at the approval step, then publish (mock) and reprice ----
+{
+  console.log("\n== /demo ==");
+  const { seedDemoItem } = await import("../src/bot/demoSeed.js");
+  const { previewText } = await import("../src/workflow/draft.js");
+  const demo = await seedDemoItem(4242, 4242);
+  assert.equal(demo.state, "AWAIT_APPROVAL");
+  const text = previewText(demo);
+  say(text);
+  assert.match(text, /demo data/);
+  assert.match(text, /€120/);
+  await approveAndPublish(demo);
+  const live = (await store.getItem(demo.id))!;
+  assert.equal(live.state, "LIVE");
+  await fastForward(live, 7);
+  await runDueChecks();
+  const after = (await store.getItem(demo.id))!;
+  assert.ok((after.currentPrice ?? 0) >= 90, "never below the demo floor");
+  console.log(`  demo price now ${after.currentPrice}`);
+  console.log("e2e /demo: OK");
+}
+
 fs.rmSync(file, { force: true });
 console.log("\ne2e (mock): OK");
 process.exit(0);

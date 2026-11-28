@@ -55,7 +55,9 @@ export function previewText(item: Item): string {
   return [
     `🏷️ ${d.title}`,
     `💶 ${money(d.price)} Buy It Now   ·   your minimum ${money(item.minPrice)}`,
-    p && p.compsUsed.length ? `(market median ${money(p.median)} from ${p.compsUsed.length} sold)` : "(no market data)",
+    p && p.compsUsed.length
+      ? `(market median ${money(p.median)} from ${p.compsUsed.length} sold${item.attributes.demoSeed ? ", demo data" : ""})`
+      : "(no market data)",
     `Condition: ${d.condition}   ·   Category: ${d.category_suggestion}`,
     specifics ? `Specifics: ${specifics}` : "",
     "",

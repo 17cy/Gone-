@@ -8,6 +8,7 @@ import { startItem } from "../workflow/intake.js";
 import { findUserItem, shortId, TERMINAL, transition } from "../workflow/machine.js";
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
+import { registerDemoSeed } from "./demoSeed.js";
 import { PhotoBatcher } from "./photos.js";
 import { retryItem } from "./retry.js";
 
@@ -53,7 +54,7 @@ export function createBot() {
 
   bot.command("start", (ctx) =>
     ctx.reply(
-      "I sell your stuff on eBay: send me a few photos of an item and I'll identify it, price it from recent sold listings and write the listing for you.\nNothing goes live until you tap Approve. Send 2–5 photos to start (add a caption if you like).",
+      "👋 I'm Gone! I sell your stuff on eBay for you.\nSend me a few photos of an item: I'll identify it, price it from recent sold listings, write the listing, and keep lowering the price on schedule (never below your minimum) until it sells.\nNothing goes live until you tap Approve. Send 2–5 photos to start, or /demo to see an example.",
     ),
   );
 
@@ -90,6 +91,7 @@ export function createBot() {
   });
 
   registerDemoCommands(bot);
+  registerDemoSeed(bot);
 
   // ---- Photos -> new item ----
   const batcher = new PhotoBatcher((chatId, userId, fileIds, note) =>
@@ -180,7 +182,7 @@ export function createBot() {
 
   // ---- Free-text answers for whatever the bot is waiting on ----
   bot.on("message:text", async (ctx) => {
-    if (ctx.message.text.startsWith("/")) return ctx.reply("Unknown command. Try /items, /status or send photos.");
+    if (ctx.message.text.startsWith("/")) return ctx.reply("Unknown command. Try /demo, /items, /status or send photos.");
     const item = await pendingItem(ctx.from.id);
     if (!item) return ctx.reply("Send me photos of something you want to sell. /items shows your items.");
     const pending = item.attributes.pending!;

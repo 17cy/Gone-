@@ -1,4 +1,6 @@
-# eBay selling agent on Telegram
+# Gone!
+
+**Gone! sells your stuff on eBay for you, from Telegram.**
 
 Send a few photos of an item to the bot. A fixed workflow does the rest: it identifies the item, asks at most 3 questions, prices it from real sold listings, writes the listing and waits for you to tap **Approve & publish**. It then lists the item on eBay through your own logged-in Chrome and lowers the price on a schedule, never below your floor.
 
@@ -64,7 +66,8 @@ pnpm start
 
 ## Telegram commands
 
-- `/start`: what the bot does.
+- `/start`: what Gone! does.
+- `/demo`: loads a ready-made example item (Sony headphones, demo data, no photos) straight at the approval step. Use it on stage if photo upload or the network is slow.
 - `/items`: your items with status and price.
 - `/status <id>`: an item's timeline. The id can be the 6-character prefix shown in `/items`.
 - `/fastforward <days> [id]`: demo only. Moves the item's clock forward and runs due repricing steps now.
@@ -74,7 +77,7 @@ Simulated things are always labelled "(simulated)" in messages.
 
 ## Demo script (about 2 minutes)
 
-1. `/start`, then send 3 photos of a real item (an album is fine). The bot replies "I think this is: …" with the condition, defects and anything it's unsure about.
+1. `/start`, then send 3 photos of a real item (an album is fine). Backup: `/demo` skips steps 1–3 and shows a ready draft. The bot replies "I think this is: …" with the condition, defects and anything it's unsure about.
 2. Tap answers to the 2–3 questions, pick ⚖️ **Balanced**, and type your minimum, e.g. `150`.
 3. The bot replies "Based on N recent sold listings… median €X". If data is thin, it says so ("low confidence").
 4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve & publish**.

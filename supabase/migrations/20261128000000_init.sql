@@ -1,4 +1,4 @@
--- eBay selling agent: workflow state, events, price cache.
+-- Gone!: workflow state, events, price cache.
 create extension if not exists pgcrypto;
 
 create table if not exists users (
