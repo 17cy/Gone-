@@ -6,7 +6,7 @@ const ORDER: Group[] = ["Waiting for you", "Working on it", "Selling", "Done"];
 const MAX_DONE = 5;
 
 /** Plain-English state and the group it belongs to. */
-function status(i: Item): { group: Group; label: string } {
+export function status(i: Item): { group: Group; label: string } {
   const pending = i.attributes.pending?.kind;
   switch (i.state) {
     case "INTAKE":

@@ -10,6 +10,7 @@ import { askEditMinimum, chooseSuggestion, parseMin, runPricing, setMinimum, typ
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
 import { itemsText } from "./itemsList.js";
+import { statusText } from "./statusView.js";
 import { registerDemoSeed } from "./demoSeed.js";
 import { PhotoBatcher } from "./photos.js";
 import { retryItem } from "./retry.js";
@@ -80,20 +81,7 @@ export function createBot() {
     const item = arg ? await findUserItem(user.id, arg) : (await deps.store.listItems(user.id))[0];
     if (!item) return ctx.reply("Item not found. /items shows your items.");
     const events = await deps.store.listEvents(item.id);
-    const lines = events.slice(-25).map((e) => `${e.createdAt.slice(5, 16).replace("T", " ")}  ${describeEvent(e.type, e.payload)}`);
-    await ctx.reply(
-      [
-        itemName(item),
-        `State: ${item.state}. Price: ${money(item.currentPrice ?? item.startPrice)}. Minimum: ${money(item.minPrice)}.`,
-        item.listingUrl ? `Listing: ${item.listingUrl}${item.attributes.simulatedListing ? " (simulated)" : ""}` : "",
-        item.nextCheckAt && item.state === "LIVE" ? `Next price check: ${item.nextCheckAt.slice(0, 16).replace("T", " ")} (item clock +${item.attributes.clockOffsetDays ?? 0}d)` : "",
-        "",
-        ...lines,
-      ]
-        .filter((l) => l !== "")
-        .join("\n")
-        .slice(0, 4000),
-    );
+    await ctx.reply(statusText(item, events, itemName(item)));
   });
 
   registerDemoCommands(bot);
@@ -270,23 +258,4 @@ export function createBot() {
 
   bot.catch((err) => console.error("Bot error:", err.error));
   return bot;
-}
-
-function describeEvent(type: string, p: Record<string, unknown>): string {
-  switch (type) {
-    case "state":
-      return `state: ${p.to}${p.reason ? ` (${p.reason})` : ""}`;
-    case "comps":
-      return `comps: ${p.n} used, median ${money(p.median as number | null)} (${p.source})`;
-    case "price_change":
-      return `price ${money(p.from as number)} to ${money(p.to as number)}${p.simulated ? " (simulated)" : ""}: ${p.reason ?? ""}`;
-    case "error":
-      return `error in ${p.step}: ${String(p.message).slice(0, 80)}`;
-    case "answer":
-      return `answer: ${p.answer}`;
-    case "simulated_offer":
-      return `offer ${money(p.amount as number)} (simulated), advice: ${p.recommendation}`;
-    default:
-      return type;
-  }
 }
