@@ -134,7 +134,8 @@ export const S = {
 /** Seen on ebay.ie (Nov 2026): New, New other (see details), Seller refurbished, Used, For parts or not working. */
 export const CONDITION_LABELS: Record<string, RegExp[]> = {
   new: [/^new$|^brand new$|^new with tags$|^new with box$/i],
-  "like new": [/^new other|^open box$|^opened.*never used$/i, /^used$|^pre-owned$/i],
+  // "like new" is a used item in excellent shape. eBay's "New other"/"Open box" mean unused: never pick those.
+  "like new": [/^like new$|^used.*excellent|^excellent/i, /^used$|^pre-owned$/i],
   good: [/^used$|^pre-owned$/i, /^good/i, /^very good/i],
   fair: [/^used$|^pre-owned$/i, /^acceptable/i],
   poor: [/^for parts or not working$/i],
