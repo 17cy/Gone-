@@ -3,8 +3,10 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { priceItem, pricingSummary } from "../src/pricing/index.js";
-import { LocalStore } from "../src/store/local.js";
+
+process.env.APIFY_TOKEN = ""; // offline: never spend Apify credits here
+const { priceItem, pricingSummary } = await import("../src/pricing/index.js");
+const { LocalStore } = await import("../src/store/local.js");
 
 const file = "./data/selftest-store.json";
 fs.rmSync(file, { force: true });

@@ -43,6 +43,17 @@ const itemName = (i: Item) => i.attributes.draft?.title ?? i.attributes.intake?.
 export function createBot() {
   const bot = new Bot(config.TELEGRAM_BOT_TOKEN!);
 
+  // Log every update's kind (never its content) to make delivery problems visible.
+  bot.use(async (ctx, next) => {
+    const m = ctx.message;
+    const kind = ctx.callbackQuery
+      ? `callback ${ctx.callbackQuery.data?.split(":")[0]}`
+      : m?.photo ? "photo" : m?.document ? `document ${m.document.mime_type}` : m?.text ? (m.text.startsWith("/") ? m.text.split(" ")[0] : "text") : Object.keys(ctx.update).filter((k) => k !== "update_id").join(",");
+    const id = String(ctx.from?.id ?? "?");
+    console.log(`[update] …${id.slice(-4)} ${kind}${m?.media_group_id ? " (album)" : ""}${config.ALLOWED_USER_IDS.includes(ctx.from?.id ?? -1) ? "" : " NOT ALLOWED"}`);
+    return next();
+  });
+
   // Allowlist: unknown users only learn their own ID so the owner can add it.
   bot.use(async (ctx, next) => {
     const id = ctx.from?.id;
@@ -94,9 +105,10 @@ export function createBot() {
   registerDemoSeed(bot);
 
   // ---- Photos -> new item ----
-  const batcher = new PhotoBatcher((chatId, userId, fileIds, note) =>
-    bg("intake", () => startItem(chatId, userId, fileIds, note)),
-  );
+  const batcher = new PhotoBatcher((chatId, userId, fileIds, note) => {
+    console.log(`[photos] batch of ${fileIds.length} from …${String(userId).slice(-4)}`);
+    bg("intake", () => startItem(chatId, userId, fileIds, note));
+  });
   bot.on(["message:photo", "message:document"], (ctx) => batcher.add(ctx));
 
   // ---- Clarify ----

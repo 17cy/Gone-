@@ -1,5 +1,5 @@
 import { questionKb, strategyKb } from "../bot/keyboards.js";
-import { config, currencySymbol } from "../config.js";
+import { config, currencySymbol, money } from "../config.js";
 import { callStructured } from "../llm/client.js";
 import { CLARIFY_SYSTEM } from "../llm/prompts.js";
 import { ClarifyResult } from "../llm/schemas.js";
@@ -100,9 +100,10 @@ export async function setStrategy(itemId: string, strategy: Strategy) {
 }
 
 export async function setMinPrice(itemId: string, value: number) {
-  const { store } = deps;
-  await store.updateItem(itemId, { minPrice: value, attributes: { pending: null } });
+  const { store, ui } = deps;
+  const item = await store.updateItem(itemId, { minPrice: value, attributes: { pending: null } });
   await store.addEvent(itemId, "min_price", { minPrice: value });
+  await ui.send(item.chatId, value > 0 ? `Floor set to ${money(value)}. I'll never go below it.` : "No minimum set.");
   await askNext(itemId);
 }
 

@@ -85,7 +85,7 @@ async function compsForSite(store: Store, query: string, site: string): Promise<
 
 async function runActor(client: ApifyClient, store: Store, actorId: string, query: string, site: string, waitSecs: number) {
   const input = buildInput(actorId, query, site);
-  const run = await client.actor(actorId).call(input, { waitSecs });
+  const run = await client.actor(actorId).call(input, { waitSecs, log: null });
   const collect = async (datasetId: string) => {
     const { items } = await client.dataset(datasetId).listItems({ limit: 200 });
     const comps = items.map((i) => parseItem(i, site)).filter((c): c is Comp => c !== null);
