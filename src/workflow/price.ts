@@ -1,4 +1,4 @@
-import { minPriceKb, priceChoiceKb } from "../bot/keyboards.js";
+import { minPriceKb, noPriceKb, priceChoiceKb } from "../bot/keyboards.js";
 import { money } from "../config.js";
 import { buildQuery, priceItem, pricingSummary } from "../pricing/index.js";
 import { checkListPrice, checkMinPrice, CONFIRM_ABOVE, minFromPct, priceSuggestions } from "../pricing/limits.js";
@@ -37,7 +37,7 @@ export async function runPricing(itemId: string) {
   await store.updateItem(itemId, { attributes: { pricing, pending: { kind: "choose_price" } } });
   const suggestions = priceSuggestions(pricing);
   if (!suggestions.length) {
-    await progress.done(`${pricingSummary(pricing)}\n\nWhat price should I list it at? Reply with a number, e.g. 150.`);
+    await progress.done(`${pricingSummary(pricing)}\n\nType the price to list it at (e.g. 150), or search again.`, noPriceKb(itemId));
     return;
   }
   await progress.done(`${pricingSummary(pricing)}\n\nPick a listing price, or type your own.`);

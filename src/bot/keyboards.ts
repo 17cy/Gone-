@@ -39,6 +39,10 @@ export const approvalKb = (itemId: string) =>
     .row()
     .text("Cancel", `cx:${itemId}`);
 
+/** No market data: the seller types a price, or the lookup runs again (it rebuilds the search). */
+export const noPriceKb = (itemId: string) =>
+  new InlineKeyboard().text("Search again", `rp:${itemId}`).text("Cancel", `cx:${itemId}`);
+
 export const retryKb = (itemId: string) =>
   new InlineKeyboard().text("Retry", `rt:${itemId}`).text("Cancel", `cx:${itemId}`);
 

@@ -6,7 +6,7 @@ import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
 import { findUserItem, shortId, TERMINAL, transition } from "../workflow/machine.js";
-import { askEditMinimum, chooseSuggestion, parseMin, setMinimum, typedListPrice } from "../workflow/price.js";
+import { askEditMinimum, chooseSuggestion, parseMin, runPricing, setMinimum, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
 import { registerDemoCommands } from "./demoCommands.js";
 import { registerDemoSeed } from "./demoSeed.js";
@@ -205,6 +205,15 @@ export function createBot() {
     if (!item) return;
     await ctx.answerCallbackQuery({ text: "Retrying" });
     bg("retry", () => retryItem(item));
+  });
+
+  bot.callbackQuery(/^rp:([\w-]+)$/, async (ctx) => {
+    const item = await ownedItem(ctx, ctx.match[1]);
+    if (!item) return;
+    await ctx.answerCallbackQuery();
+    if (item.state !== "PRICE" || item.attributes.pending?.kind !== "choose_price") return;
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg("reprice", () => runPricing(item.id));
   });
 
   bot.callbackQuery(/^cx:([\w-]+)$/, async (ctx) => {

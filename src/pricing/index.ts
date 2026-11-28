@@ -163,6 +163,8 @@ const whole = (n: number | null) => (n == null ? null : Math.round(n));
 
 /** Honest market summary for Telegram. Suggestions and the minimum come after it. */
 export function pricingSummary(p: PricingResult): string {
+  if (p.compsUsed.length === 0 && p.source === "none")
+    return `I couldn't get sold prices for "${p.query}" right now: the lookup found nothing or was too slow. A slow lookup keeps running in the background, so searching again in a minute may work.`;
   if (p.compsUsed.length === 0)
     return `I found no recent sales of "${p.query}" in ${conditionGroup(p.condition)} condition, so I cannot suggest a price.`;
   const n = p.compsUsed.length;
