@@ -74,6 +74,24 @@ export class EbayBrowserClient implements MarketplaceClient {
     return null;
   }
 
+  /**
+   * The description eBay will save is the hidden textarea, not the editor on screen. Stops if it
+   * doesn't hold our text, so a listing never goes out with eBay's pre-filled description.
+   */
+  private async checkDescription(page: Page, text: string, shot: (n: string) => Promise<string>) {
+    const field = page.locator("textarea[name='description']").first();
+    if (!(await field.count().catch(() => 0))) return; // other layout: nothing to compare against
+    const ent: Record<string, string> = { "&nbsp;": " ", "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">" };
+    const norm = (s: string) =>
+      s.replace(/<[^>]*>/g, " ").replace(/&(nbsp|amp|quot|#39|lt|gt);/g, (m) => ent[m]).replace(/\s+/g, " ").trim().slice(0, 40);
+    const want = norm(text);
+    for (let i = 0; i < 6; i++) {
+      if (norm(await field.inputValue().catch(() => "")) === want) return;
+      await page.waitForTimeout(250);
+    }
+    throw new MarketplaceError("The description didn't stick in eBay's form (it still has eBay's own text).", await shot("missing-description-saved"));
+  }
+
   private async need(page: Page, candidates: Candidate[], what: string, shot: (n: string) => Promise<string>, timeout = 8000) {
     const loc = await this.find(page, candidates, timeout);
     if (!loc) throw new MarketplaceError(`Couldn't find ${what} on the eBay page (layout may have changed).`, await shot(`missing-${what.replace(/\W+/g, "-")}`));
@@ -204,6 +222,10 @@ export class EbayBrowserClient implements MarketplaceClient {
         await page.keyboard.press("Control+A");
         await page.keyboard.insertText(draft.description);
       });
+      // eBay copies the editor into the field it saves only when the editor loses focus.
+      // Without this, the listing keeps eBay's pre-filled description (the title).
+      await page.keyboard.press("Tab");
+      await this.checkDescription(page, draft.description, shot);
       await shot("description");
 
       // 9. Format: Buy It Now
@@ -230,6 +252,7 @@ export class EbayBrowserClient implements MarketplaceClient {
       // 11. Postage: left on the account's default postage policy (set it once in eBay).
       const sinceUpload = Date.now() - uploadStarted;
       if (sinceUpload < 4000) await page.waitForTimeout(4000 - sinceUpload);
+      await this.checkDescription(page, draft.description, shot);
       const review = await shot("review");
 
       if (config.DRY_RUN) {
