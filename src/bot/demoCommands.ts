@@ -1,5 +1,5 @@
 import type { Bot, Context } from "grammy";
-import { money } from "../config.js";
+import { config, money } from "../config.js";
 import type { Item } from "../types.js";
 import { deps } from "../workflow/deps.js";
 import { findUserItem, searchUserItems, transition } from "../workflow/machine.js";
@@ -107,6 +107,10 @@ export function registerDemoCommands(bot: Bot) {
     }
     if (pick.length > 1)
       await ctx.reply(`${pick.length} items match${arg ? ` "${arg}"` : ""}. This is the newest; add a word to pick another, e.g. /relist ${arg || "macbook"} 256gb.`);
+    // A test listing (dry run or mock) was never on eBay: relisting it with real listing on would
+    // quietly create a first real listing.
+    if (pick[0].attributes.simulatedListing && !config.DRY_RUN && deps.market.name !== "mock")
+      return ctx.reply("That one was only a test listing, so it isn't on eBay. Send its photos again to list it for real.");
     bg(() => askRelist(pick[0]));
   });
 
