@@ -16,6 +16,8 @@ export const URLS = {
     (conditionId ? `&condition=${encodeURIComponent(conditionId)}` : ""),
   revise: (site: string, itemId: string) => `https://www.${site}/lstng?mode=ReviseItem&itemId=${itemId}`,
   item: (site: string, itemId: string) => `https://www.${site}/itm/${itemId}`,
+  /** eBay's "end my listing early" page for one item. */
+  endListing: (site: string, itemId: string) => `https://offer.${site}/ws/eBayISAPI.dll?EndingMyAuction&ItemId=${encodeURIComponent(itemId)}`,
 };
 
 /** URL fragments that mean we got bounced to sign-in. */

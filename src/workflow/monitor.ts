@@ -103,8 +103,8 @@ async function repriceStep(item: Item) {
       [
         `Day ${day}: no sale after ${sched.endDay} days. I stopped repricing${sim}.`,
         `Started at ${money(item.startPrice)}, now ${money(item.currentPrice)} (minimum ${money(item.minPrice)}), ${changes.length} price change(s).`,
-        simulated ? "" : "If it's still live on eBay, end it in My eBay or relist it; I don't end listings automatically yet.",
-        "Send new photos to relist with a fresh draft.",
+        simulated ? "" : "It is still live on eBay until you end it.",
+        `To put it up again as a new listing, send /relist ${(item.attributes.draft?.title ?? "").split(/\s+/).slice(0, 2).join(" ").toLowerCase()}`.trim(),
       ]
         .filter(Boolean)
         .join("\n"),

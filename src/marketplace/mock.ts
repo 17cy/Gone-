@@ -29,6 +29,11 @@ export class MockMarketplaceClient implements MarketplaceClient {
     return { simulated: true };
   }
 
+  async endListing(listingId: string): Promise<ReviseResult> {
+    this.listings.delete(listingId);
+    return { simulated: true };
+  }
+
   /**
    * Simulated traction: steady views and watchers but no offers, i.e. demand exists and price is
    * the blocker, so the diagnosis reliably chooses a price drop in the demo.

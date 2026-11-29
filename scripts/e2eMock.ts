@@ -242,6 +242,33 @@ step("/reprice: options, typed amount and percentage");
   assert.equal(item.minPrice, 230);
 }
 
+step("/relist: two yeses, then a new listing at the current price");
+{
+  const { askRelist, confirmRelist, cancelRelist, doRelist } = await import("../src/workflow/relist.js");
+  const oldId = item.listingId;
+  await askRelist(item);
+  await doRelist(item.id); // second yes before the first: ignored
+  assert.equal((await get(item.id)).listingId, oldId, "nothing before both yeses");
+  await cancelRelist(item.id);
+  assert.equal((await get(item.id)).attributes.pending ?? null, null);
+  await confirmRelist(item.id); // stale first yes after cancel: ignored
+  assert.equal((await get(item.id)).attributes.pending ?? null, null);
+
+  await askRelist(item);
+  await confirmRelist(item.id);
+  assert.deepEqual((await get(item.id)).attributes.pending, { kind: "relist", stage: 2 });
+  await new Promise((r) => setTimeout(r, 5)); // mock listing ids are time-based
+  await doRelist(item.id);
+  item = await get(item.id);
+  assert.equal(item.state, "LIVE");
+  assert.notEqual(item.listingId, oldId, "new listing");
+  assert.equal(item.currentPrice, 279);
+  assert.equal(item.attributes.repriceStep, 0);
+  assert.equal(item.attributes.pending ?? null, null);
+  const evs = (await store.listEvents(item.id)).map((e) => e.type);
+  assert.ok(evs.includes("ended") && evs.includes("relisted"));
+}
+
 step("/fastforward 7");
 await fastForward(item, 7);
 assert.ok((await runDueChecks()) >= 1);

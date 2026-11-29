@@ -33,6 +33,7 @@ async function main() {
       { command: "items", description: "Your items with status and price" },
       { command: "status", description: "Check for specific item: /status (keyword)" },
       { command: "reprice", description: "To modify listing price: /reprice (keyword)" },
+      { command: "relist", description: "To relist a live item: /relist (keyword)" },
       { command: "simulate_offer", description: "Demo: fake buyer offer, e.g. /simulate_offer 200" },
     ])
     .catch((e) => console.warn("setMyCommands failed:", e.message));

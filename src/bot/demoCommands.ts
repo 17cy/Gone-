@@ -5,6 +5,7 @@ import { deps } from "../workflow/deps.js";
 import { findUserItem, searchUserItems, transition } from "../workflow/machine.js";
 import { daysListed } from "../workflow/monitor.js";
 import { respondToOffer, simulateOffer } from "../workflow/offers.js";
+import { askRelist, cancelRelist, confirmRelist, doRelist } from "../workflow/relist.js";
 import { applyReprice, askReprice } from "../workflow/reprice.js";
 
 const bg = (fn: () => Promise<unknown>) => void fn().catch((e) => console.error("[demo]", e));
@@ -84,6 +85,46 @@ export function registerDemoCommands(bot: Bot) {
     if (item.attributes.pending?.kind === "reprice") await deps.store.updateItem(item.id, { attributes: { pending: null } });
     await ctx.editMessageReplyMarkup().catch(() => {});
     await ctx.reply(`Price stays at ${money(item.currentPrice ?? item.startPrice)}.`);
+  });
+
+  // /relist [keyword]: end a live listing and list it again, after two yeses.
+  bot.command("relist", async (ctx) => {
+    const user = await deps.store.getOrCreateUser(ctx.from!.id);
+    const arg = ctx.match.trim();
+    const pool = arg ? await searchUserItems(user.id, arg) : await deps.store.listItems(user.id);
+    // Live listings first; an item whose listing ended can be listed again too.
+    const live = pool.filter((i) => i.state === "LIVE");
+    const ended = pool.filter((i) => i.state === "ENDED" && i.attributes.draft);
+    const pick = live.length ? live : ended;
+    if (!pick.length) {
+      return ctx.reply(
+        arg && pool.length
+          ? `"${arg}" isn't listed right now, so it can't be relisted.`
+          : arg
+            ? `Nothing matches "${arg}". /items shows your items.`
+            : "You have no listed items. /items shows your items.",
+      );
+    }
+    if (pick.length > 1)
+      await ctx.reply(`${pick.length} items match${arg ? ` "${arg}"` : ""}. This is the newest; add a word to pick another, e.g. /relist ${arg || "macbook"} 256gb.`);
+    bg(() => askRelist(pick[0]));
+  });
+
+  bot.callbackQuery(/^rl:([\w-]+):([12])$/, async (ctx) => {
+    const item = await owned(ctx, ctx.match[1]);
+    if (!item) return;
+    const pending = item.attributes.pending;
+    const stage = Number(ctx.match[2]);
+    if (pending?.kind !== "relist" || pending.stage !== stage) return; // stale button
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg(() => (stage === 1 ? confirmRelist(item.id) : doRelist(item.id)));
+  });
+
+  bot.callbackQuery(/^rx:([\w-]+)$/, async (ctx) => {
+    const item = await owned(ctx, ctx.match[1]);
+    if (!item) return;
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg(() => cancelRelist(item.id));
   });
 
   // /simulate_offer [amount] [itemId]

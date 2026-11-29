@@ -37,7 +37,9 @@ export type PendingInput =
   /** After a price outside the usual range: the new minimum. */
   | { kind: "reprice_min" }
   /** Before the draft: how the buyer gets the item (buttons only). */
-  | { kind: "delivery" };
+  | { kind: "delivery" }
+  /** /relist: waiting for the first (1) or second (2) yes. Buttons only. */
+  | { kind: "relist"; stage: 1 | 2 };
 
 /** post: postage only. both: postage or collection. collect: collection only. */
 export type Delivery = "post" | "both" | "collect";
@@ -86,6 +88,8 @@ export interface ItemAttributes {
   minPct?: number | null;
   /** How the buyer gets the item. Postage is always Economy SDS Courier at POSTAGE_COST, buyer pays. */
   delivery?: Delivery;
+  /** The eBay listing id the bot ended itself (so /relist doesn't try to end it again). */
+  endedListingId?: string;
   [k: string]: unknown;
 }
 

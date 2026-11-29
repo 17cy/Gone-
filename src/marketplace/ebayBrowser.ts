@@ -656,6 +656,56 @@ export class EbayBrowserClient implements MarketplaceClient {
     });
   }
 
+  /**
+   * Ends a live listing early on eBay's "end my listing" page, then checks the item page says it has
+   * ended. Only called after the seller confirmed /relist twice. Throws if the end isn't confirmed,
+   * so the item is never listed twice.
+   */
+  async endListing(listingId: string): Promise<ReviseResult> {
+    if (listingId.startsWith("DRYRUN-") || listingId.startsWith("MOCK-")) return { simulated: true };
+    return this.withPage("end", async (page, shot) => {
+      const site = config.EBAY_SITE;
+      await page.goto(URLS.endListing(site, listingId), { waitUntil: "domcontentloaded" });
+      await pause();
+      await this.assertLoggedIn(page, shot);
+      // A reason is required. "An error in the listing" is the closest to ending it in order to relist.
+      const reason = await this.find(
+        page,
+        [
+          (p) => p.getByRole("radio", { name: /error in the listing/i }),
+          (p) => p.getByLabel(/error in the listing/i),
+          (p) => p.getByText(/error in the listing/i).first(),
+        ],
+        8000,
+      );
+      if (reason) await reason.click().catch(() => {});
+      const endBtn = await this.need(
+        page,
+        [(p) => p.getByRole("button", { name: /^end (my )?listing( early)?$|^end item$/i }), (p) => p.locator("input[type='submit'][value*='End' i]")],
+        "the 'End listing' button",
+        shot,
+        8000,
+      );
+      const before = await shot("end-review");
+      if (config.DRY_RUN) return { simulated: true, screenshotPath: before };
+      await endBtn.click();
+      await page.waitForLoadState("domcontentloaded");
+      await pause(1500, 2500);
+
+      // Check on the item page itself.
+      await page.goto(URLS.item(site, listingId), { waitUntil: "domcontentloaded" });
+      const ended = await page
+        .getByText(/this listing (has|was) ended|listing ended|ended by the seller|no longer available/i)
+        .first()
+        .waitFor({ state: "visible", timeout: 10_000 })
+        .then(() => true)
+        .catch(() => false);
+      const after = await shot("ended");
+      if (!ended) throw new MarketplaceError("I couldn't confirm the old listing ended on eBay, so I didn't relist it. Check it in My eBay.", after);
+      return { simulated: false, screenshotPath: after };
+    });
+  }
+
   /** Traction data isn't scraped yet; the diagnosis step skips when it's unknown. */
   async getStatus(): Promise<ListingStatus> {
     return { state: "unknown" };

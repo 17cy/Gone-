@@ -271,6 +271,8 @@ export function createBot() {
           if (err) await ctx.reply(err);
         });
       }
+      case "relist":
+        return ctx.reply("Tap one of the buttons above to relist it, or Cancel.");
       case "delivery":
         return ctx.reply("Tap one of the buttons above: Post it to them, Post or collect, or Collection only.");
       case "edit_text":
