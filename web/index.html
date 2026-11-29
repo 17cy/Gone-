@@ -330,7 +330,7 @@
         <div class="side">
           <div class="qr-card">
             <h3>On a computer?</h3>
-            <p>Point your phone's camera here to open Gone! in Telegram.</p>
+            <p>Point your phone's camera here. It opens this page on your phone, with everything you need to get started.</p>
             <a id="qr" data-telegram href="https://telegram.org/" aria-label="QR code that opens Gone! in Telegram"></a>
             <p><a id="qr-link" data-telegram href="https://telegram.org/"></a></p>
           </div>
@@ -422,6 +422,9 @@
   const TELEGRAM_BOT = "done_selling_bot";
   // Optional: a sign-up form for WhatsApp news (e.g. a Google Form or Tally link). Leave empty to hide the button.
   const WHATSAPP_WAITLIST_URL = "";
+  // Where the QR code sends a phone: this landing page, so people without Telegram see the install steps first.
+  // Leave empty to use whatever public address the page is served from (e.g. Netlify).
+  const LANDING_URL = "";
   /* =================================== */
 
   const tgUrl = TELEGRAM_BOT ? `https://t.me/${TELEGRAM_BOT}?start=web` : "https://telegram.org/";
@@ -436,9 +439,11 @@
 
   const qrBox = document.getElementById("qr");
   const qrLink = document.getElementById("qr-link");
+  const isPublic = location.protocol === "https:" && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const qrTarget = LANDING_URL || (isPublic ? location.origin + location.pathname : tgUrl);
   if (TELEGRAM_BOT && window.qrcode) {
     const qr = qrcode(0, "M");
-    qr.addData(tgUrl);
+    qr.addData(qrTarget);
     qr.make();
     qrBox.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
     qrLink.textContent = `t.me/${TELEGRAM_BOT}`;
