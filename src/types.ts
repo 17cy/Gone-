@@ -39,7 +39,9 @@ export type PendingInput =
   /** Before the draft: how the buyer gets the item (buttons only). */
   | { kind: "delivery" }
   /** /unlist: waiting for the first (1) or second (2) yes. Buttons only. */
-  | { kind: "unlist"; stage: 1 | 2 };
+  | { kind: "unlist"; stage: 1 | 2 }
+  /** /simulate_offer: a suggested reply to a mock buyer is on screen. editing: the seller tapped Edit text. */
+  | { kind: "offer_reply"; reply: string; step: number; editing?: boolean };
 
 /** post: postage only. both: postage or collection. collect: collection only. */
 export type Delivery = "post" | "both" | "collect";
@@ -76,6 +78,8 @@ export interface ItemAttributes {
   pricing?: import("./pricing/math.js").PricingResult;
   draft?: import("./llm/schemas.js").ListingDraft;
   pending?: PendingInput | null;
+  /** /simulate_offer cycle: 0 "is it available?", 1 lowball, 2 offer between minimum and price. */
+  offerSimStep?: number;
   /** Days the item's internal clock has been fast-forwarded (demo). */
   clockOffsetDays?: number;
   /** When the listing went live (real time). */

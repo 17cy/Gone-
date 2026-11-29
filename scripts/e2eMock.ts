@@ -22,7 +22,7 @@ const { editPrice, editText, previewText } = await import("../src/workflow/draft
 const { setDelivery } = await import("../src/workflow/delivery.js");
 const { approveAndPublish } = await import("../src/workflow/publish.js");
 const { fastForward, runDueChecks } = await import("../src/workflow/monitor.js");
-const { simulateOffer, adviseOffer } = await import("../src/workflow/offers.js");
+const { simulateOffer, adviseOffer, editOfferReply, sendOfferReply } = await import("../src/workflow/offers.js");
 type Ui = import("../src/bot/ui.js").Ui;
 
 const file = "./data/e2e-store.json";
@@ -169,7 +169,26 @@ assert.equal(item.state, "LIVE");
 assert.match(item.listingId!, /^MOCK-/);
 
 step("/simulate_offer");
-await simulateOffer(item, 240);
+{
+  // 1st: "is it available?", 2nd: 50% lowball -> "lowest is 95%", 3rd: between min and price -> accept, 4th loops.
+  const replies: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await simulateOffer(await get(item.id));
+    const p = (await get(item.id)).attributes.pending;
+    assert.ok(p?.kind === "offer_reply");
+    assert.equal(p.step, i % 3);
+    replies.push(p.reply);
+  }
+  assert.match(replies[0], /still available/);
+  assert.match(replies[1], /lowest I can do is €265/); // 95% of 279
+  assert.match(replies[2], /Deal! €255/); // halfway between 230 and 279 (rounded)
+  assert.equal(replies[3], replies[0]);
+  await editOfferReply(item.id);
+  await sendOfferReply(item.id, "Yes, still here!");
+  item = await get(item.id);
+  assert.equal(item.attributes.pending, null);
+  assert.equal(item.state, "LIVE");
+}
 assert.equal(adviseOffer(200, 279, 230).action, "decline");
 assert.equal(adviseOffer(270, 279, 230).action, "accept");
 const c = adviseOffer(240, 279, 230);

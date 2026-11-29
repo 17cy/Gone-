@@ -6,6 +6,7 @@ import { setDelivery } from "../workflow/delivery.js";
 import { deps } from "../workflow/deps.js";
 import { editPrice, editText } from "../workflow/draft.js";
 import { startItem } from "../workflow/intake.js";
+import { sendOfferReply } from "../workflow/offers.js";
 import { searchUserItems, TERMINAL, transition } from "../workflow/machine.js";
 import { askEditMinimum, chooseSuggestion, parseMin, runPricing, setMinimum, typedListPrice } from "../workflow/price.js";
 import { approveAndPublish } from "../workflow/publish.js";
@@ -277,6 +278,9 @@ export function createBot() {
         return ctx.reply("Tap one of the buttons above: Post it to them, Post or collect, or Collection only.");
       case "edit_text":
         return bg("edit-text", () => editText(item.id, text));
+      case "offer_reply":
+        if (!pending.editing) return ctx.reply("Tap Send or Edit text above to reply to the buyer.");
+        return bg("offer-reply", () => sendOfferReply(item.id, text));
       case "reprice": {
         const r = parseReprice(text, item.currentPrice ?? item.startPrice ?? 0);
         if (r == null) return ctx.reply("Send an amount like 150, or a percentage like -8% or +5%.");

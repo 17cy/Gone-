@@ -71,7 +71,7 @@ pnpm start
 - `/items`: your items grouped by what they need (waiting for you, working on it, selling, done), with status and price.
 - `/status`: your latest item's timeline. `/status macbook` shows the newest item whose name has that keyword.
 - `/reprice [keyword]`: change a listed item's price: -10%, -5%, +5% or +10%, or type an amount or a percentage (e.g. -8%). A change of more than 15% either way, or a price below your minimum, asks for a second yes, then for a new minimum.
-- `/simulate_offer [amount] [id]`: demo only. A fake buyer offer plus the agent's recommendation (accept, counter, or decline based on your minimum).
+- `/simulate_offer [id]`: demo only. A mock buyer message plus a suggested reply with **Send** / **Edit text**. Three steps, then it loops: 1) "is it still available?" → "Yes"; 2) a 50% lowball → "the lowest I can do is" 95% of the price; 3) an offer between your minimum and the price → "Deal!".
 
 Simulated things are always labelled "(simulated)" in messages.
 
@@ -84,7 +84,7 @@ Simulated things are always labelled "(simulated)" in messages.
 4. A draft preview appears with photos, title, price and description. Tap **Edit price** or **Edit text** to show the edits, then **Approve and publish**.
 5. Browser mode: Chrome fills the eBay form live. With `DRY_RUN=true` you get a screenshot of the final page. Otherwise you get the live listing link. Mock mode: instant fake listing.
 6. `/reprice`: tap -5% (or type -8%): "Price changed from €X to €Y". Below the minimum it asks for a yes first, then a new minimum. The bot also lowers the price on its own over the following days.
-7. `/simulate_offer 140`: the agent recommends countering, accepting or declining. Tap a button.
+7. `/simulate_offer` three times: "is it available?", then a lowball, then a fair offer. Each comes with a suggested reply; tap **Send** or **Edit text**. A fourth run starts over.
 8. `/status`: the full event timeline.
 
 **Honesty line for the pitch:** pricing comes from real sold listings, and the eBay listing is created by the agent in a real browser. Buyer offers are simulated in the demo.

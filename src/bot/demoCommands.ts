@@ -4,7 +4,7 @@ import type { Item } from "../types.js";
 import { deps } from "../workflow/deps.js";
 import { findUserItem, searchUserItems } from "../workflow/machine.js";
 import { daysListed } from "../workflow/monitor.js";
-import { respondToOffer, simulateOffer } from "../workflow/offers.js";
+import { editOfferReply, respondToOffer, sendOfferReply, simulateOffer } from "../workflow/offers.js";
 import { askUnlist, cancelUnlist, canUnlist, confirmUnlist, doUnlist } from "../workflow/unlist.js";
 import { applyReprice, askReprice } from "../workflow/reprice.js";
 
@@ -124,14 +124,20 @@ export function registerDemoCommands(bot: Bot) {
     bg(() => cancelUnlist(item.id));
   });
 
-  // /simulate_offer [amount] [itemId]
+  // /simulate_offer [itemId]: 1st "is it available?", 2nd a lowball, 3rd a fair offer, then loops.
   bot.command("simulate_offer", async (ctx) => {
-    const [a, b] = ctx.match.trim().split(/\s+/).filter(Boolean);
-    const amount = a && /^\d+(\.\d+)?$/.test(a) ? Number(a) : undefined;
-    const idArg = amount === undefined ? a : b;
+    const idArg = ctx.match.trim().split(/\s+/).filter(Boolean)[0];
     const item = await liveItem(ctx, idArg);
     if (!item) return;
-    bg(() => simulateOffer(item, amount));
+    bg(() => simulateOffer(item));
+  });
+
+  bot.callbackQuery(/^o([se]):([\w-]+)$/, async (ctx) => {
+    const item = await owned(ctx, ctx.match[2]);
+    if (!item) return;
+    if (item.attributes.pending?.kind !== "offer_reply") return; // stale button
+    await ctx.editMessageReplyMarkup().catch(() => {});
+    bg(() => (ctx.match[1] === "s" ? sendOfferReply(item.id) : editOfferReply(item.id)));
   });
 
   bot.callbackQuery(/^o([acd]):([\w-]+):(\d+(?:\.\d+)?)$/, async (ctx) => {

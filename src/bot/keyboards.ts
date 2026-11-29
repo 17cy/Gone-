@@ -73,6 +73,10 @@ export const offerKb = (itemId: string, amount: number, counter: number | null) 
   return kb.text("Decline", `od:${itemId}:${amount}`);
 };
 
+/** /simulate_offer: send the suggested reply to the mock buyer, or write your own. */
+export const offerReplyKb = (itemId: string) =>
+  new InlineKeyboard().text("Send", `os:${itemId}`).text("Edit text", `oe:${itemId}`);
+
 /** /reprice: "-10% (€516)" ... plus Keep price. */
 export const repriceKb = (itemId: string, options: { pct: number; price: number }[]) => {
   const kb = new InlineKeyboard();
