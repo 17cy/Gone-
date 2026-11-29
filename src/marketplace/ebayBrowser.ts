@@ -356,9 +356,17 @@ export class EbayBrowserClient implements MarketplaceClient {
       // Either the confirmation, or eBay's red "something is missing or invalid" box with the fields it wants.
       let ok = null;
       let refused: string | null = null;
+      let verify = false;
       const deadline = Date.now() + 30_000;
-      while (Date.now() < deadline && !ok && !refused) {
+      while (Date.now() < deadline && !ok && !refused && !verify) {
         ok = await this.find(page, S.listedConfirmation, 0);
+        // eBay's one-time seller identity check (name, address, phone, date of birth). Only the
+        // account owner may fill it in, so we stop and say so instead of waiting it out.
+        if (!ok)
+          verify = await page
+            .evaluate(() => /confirm account details/i.test(document.body.innerText) && /government-issued id/i.test(document.body.innerText))
+            .catch(() => false);
+        if (verify) break;
         if (!ok)
           refused = await page
             .evaluate(() => {
@@ -375,6 +383,11 @@ export class EbayBrowserClient implements MarketplaceClient {
         if (!ok && !refused) await page.waitForTimeout(500);
       }
       const done = await shot("confirmation");
+      if (verify)
+        throw new MarketplaceError(
+          "eBay wants you to confirm your account details once before anything can be listed (name, address, phone, date of birth, as on your ID). Please finish that page yourself in the bot's Chrome window, then tap Retry. Nothing was listed.",
+          done,
+        );
       if (refused) throw new MarketplaceError(`eBay refused the listing. It says this is missing or invalid: ${refused}. Nothing was listed.`, done);
       if (!ok) throw new MarketplaceError("eBay didn't show a confirmation. It may need extra info (check the screenshot).", done);
       const link = await this.find(page, S.listedItemLink, 3000);
