@@ -72,6 +72,19 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
       { listingId: res.listingId, simulated: res.simulated },
     );
     if (res.screenshotPath) await ui.sendPhoto(item.chatId, res.screenshotPath, "eBay review page (dry run, not listed)").catch(() => {});
+    if (!res.simulated) {
+      // A real listing: a short celebration, then the link on its own message with the buttons.
+      // It is already live, so a Telegram hiccup here must not reach the "publish failed" handler.
+      await progress.done("Published! 🎉").catch(() => {});
+      await ui
+        .send(
+          item.chatId,
+          `${res.url}\nPrice ${money(draft.price)}, minimum ${money(item.minPrice)}. I check it on a schedule and lower the price if it does not sell, never below your minimum.`,
+          liveKb(item.id, res.url),
+        )
+        .catch((e) => console.error("[bot] couldn't send the listing link:", e instanceof Error ? e.message : e));
+      return;
+    }
     const head = res.simulated
       ? market.name === "mock"
         ? `Published to the mock marketplace. This is simulated, not on eBay.`
