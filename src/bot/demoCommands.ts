@@ -2,7 +2,7 @@ import type { Bot, Context } from "grammy";
 import { money } from "../config.js";
 import type { Item } from "../types.js";
 import { deps } from "../workflow/deps.js";
-import { findUserItem, searchUserItems, transition } from "../workflow/machine.js";
+import { findUserItem, searchUserItems } from "../workflow/machine.js";
 import { daysListed } from "../workflow/monitor.js";
 import { respondToOffer, simulateOffer } from "../workflow/offers.js";
 import { askUnlist, cancelUnlist, canUnlist, confirmUnlist, doUnlist } from "../workflow/unlist.js";
@@ -152,14 +152,10 @@ export function registerDemoCommands(bot: Bot) {
   });
 
   bot.callbackQuery(/^en:([\w-]+)$/, async (ctx) => {
+    // Same as /unlist: two yeses, then the listing comes off eBay and repricing stops.
     const item = await owned(ctx, ctx.match[1]);
-    if (!item || item.state !== "LIVE") return;
-    await transition(item, "ENDED", { nextCheckAt: null }, { reason: "user_ended" });
-    await ctx.editMessageReplyMarkup().catch(() => {});
-    await ctx.reply(
-      item.attributes.simulatedListing
-        ? "Listing ended (simulated). Repricing stopped."
-        : "Repricing stopped. I can't end eBay listings yet, so end it in My eBay as well.",
-    );
+    if (!item) return;
+    if (!canUnlist(item)) return void (await ctx.reply("It isn't listed any more."));
+    await askUnlist(item);
   });
 }

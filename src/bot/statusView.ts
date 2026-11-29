@@ -128,7 +128,7 @@ export function timeline(item: Item, events: Event[]): string[] {
         const reason = String(p.reason ?? "");
         if (to === "LIVE") add(e.createdAt, "Listed on eBay");
         else if (to === "SOLD") add(e.createdAt, "Sold");
-        else if (to === "ENDED") add(e.createdAt, reason === "user_ended" ? "Ended by you" : "Ended: listing period over");
+        else if (to === "ENDED") add(e.createdAt, reason === "user_ended" || reason === "unlist" ? "Ended by you" : "Ended: listing period over");
         else if (to === "CANCELLED") add(e.createdAt, "Cancelled");
         else if (to === "FAILED") add(e.createdAt, reason === "restart" ? "Interrupted by a restart" : `Stopped while ${STEP[String(p.step)] ?? "working"}`);
         else if (to === "AWAIT_APPROVAL" && reason === "publish_failed") add(e.createdAt, "Listing on eBay failed");
