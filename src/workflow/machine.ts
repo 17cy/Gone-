@@ -18,8 +18,7 @@ const ALLOWED: Record<ItemState, ItemState[]> = {
   LIVE: ["SOLD", "ENDED"],
   FAILED: ["INTAKE", "CLARIFY", "PRICE", "DRAFT", "AWAIT_APPROVAL", "PUBLISHING"],
   SOLD: [],
-  // /relist puts an ended listing up again.
-  ENDED: ["LIVE"],
+  ENDED: [],
   CANCELLED: [],
 };
 const ALWAYS: ItemState[] = ["FAILED", "CANCELLED"];

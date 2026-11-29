@@ -37,9 +37,9 @@ export const deliveryKb = (itemId: string) =>
     .row()
     .text("Collection only", `dl:${itemId}:collect`);
 
-/** /relist: asked twice before anything changes. */
-export const relistKb = (itemId: string, stage: 1 | 2) =>
-  new InlineKeyboard().text(stage === 1 ? "Relist it" : "Yes, relist", `rl:${itemId}:${stage}`).text("Cancel", `rx:${itemId}`);
+/** /unlist: asked twice before anything changes. */
+export const unlistKb = (itemId: string, stage: 1 | 2) =>
+  new InlineKeyboard().text(stage === 1 ? "Unlist it" : "Yes, unlist", `ul:${itemId}:${stage}`).text("Cancel", `ux:${itemId}`);
 
 export const approvalKb = (itemId: string) =>
   new InlineKeyboard()

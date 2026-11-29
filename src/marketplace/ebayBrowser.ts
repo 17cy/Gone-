@@ -658,7 +658,7 @@ export class EbayBrowserClient implements MarketplaceClient {
 
   /**
    * Ends a live listing early on eBay's "end my listing" page, then checks the item page says it has
-   * ended. Only called after the seller confirmed /relist twice. Throws if the end isn't confirmed,
+   * ended. Only called after the seller confirmed /unlist twice. Throws if the end isn't confirmed,
    * so the item is never listed twice.
    */
   async endListing(listingId: string): Promise<ReviseResult> {
@@ -668,7 +668,7 @@ export class EbayBrowserClient implements MarketplaceClient {
       await page.goto(URLS.endListing(site, listingId), { waitUntil: "domcontentloaded" });
       await pause();
       await this.assertLoggedIn(page, shot);
-      // A reason is required. "An error in the listing" is the closest to ending it in order to relist.
+      // A reason is required. "An error in the listing" is the closest neutral option.
       const reason = await this.find(
         page,
         [
@@ -701,7 +701,7 @@ export class EbayBrowserClient implements MarketplaceClient {
         .then(() => true)
         .catch(() => false);
       const after = await shot("ended");
-      if (!ended) throw new MarketplaceError("I couldn't confirm the old listing ended on eBay, so I didn't relist it. Check it in My eBay.", after);
+      if (!ended) throw new MarketplaceError("I couldn't confirm the listing ended on eBay. Check it in My eBay.", after);
       return { simulated: false, screenshotPath: after };
     });
   }

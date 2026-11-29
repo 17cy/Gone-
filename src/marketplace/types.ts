@@ -39,7 +39,7 @@ export interface MarketplaceClient {
   revisePrice(listingId: string, newPrice: number): Promise<ReviseResult>;
   reviseTitle?(listingId: string, newTitle: string): Promise<ReviseResult>;
   getStatus(listingId: string): Promise<ListingStatus>;
-  /** Ends a live listing early (before relisting it). Throws if eBay doesn't confirm it ended. */
+  /** Ends a live listing early (/unlist). Throws if eBay doesn't confirm it ended. */
   endListing(listingId: string): Promise<ReviseResult>;
 }
 

@@ -1,11 +1,11 @@
 import type { Bot, Context } from "grammy";
-import { config, money } from "../config.js";
+import { money } from "../config.js";
 import type { Item } from "../types.js";
 import { deps } from "../workflow/deps.js";
 import { findUserItem, searchUserItems, transition } from "../workflow/machine.js";
 import { daysListed } from "../workflow/monitor.js";
 import { respondToOffer, simulateOffer } from "../workflow/offers.js";
-import { askRelist, cancelRelist, confirmRelist, doRelist } from "../workflow/relist.js";
+import { askUnlist, cancelUnlist, canUnlist, confirmUnlist, doUnlist } from "../workflow/unlist.js";
 import { applyReprice, askReprice } from "../workflow/reprice.js";
 
 const bg = (fn: () => Promise<unknown>) => void fn().catch((e) => console.error("[demo]", e));
@@ -87,48 +87,41 @@ export function registerDemoCommands(bot: Bot) {
     await ctx.reply(`Price stays at ${money(item.currentPrice ?? item.startPrice)}.`);
   });
 
-  // /relist [keyword]: end a live listing and list it again, after two yeses.
-  bot.command("relist", async (ctx) => {
+  // /unlist [keyword]: take a listing off eBay, after two yeses.
+  bot.command("unlist", async (ctx) => {
     const user = await deps.store.getOrCreateUser(ctx.from!.id);
     const arg = ctx.match.trim();
     const pool = arg ? await searchUserItems(user.id, arg) : await deps.store.listItems(user.id);
-    // Live listings first; an item whose listing ended can be listed again too.
-    const live = pool.filter((i) => i.state === "LIVE");
-    const ended = pool.filter((i) => i.state === "ENDED" && i.attributes.draft);
-    const pick = live.length ? live : ended;
-    if (!pick.length) {
+    const up = pool.filter(canUnlist);
+    if (!up.length) {
       return ctx.reply(
         arg && pool.length
-          ? `"${arg}" isn't listed right now, so it can't be relisted.`
+          ? `"${arg}" isn't listed right now, so there's nothing to unlist.`
           : arg
             ? `Nothing matches "${arg}". /items shows your items.`
             : "You have no listed items. /items shows your items.",
       );
     }
-    if (pick.length > 1)
-      await ctx.reply(`${pick.length} items match${arg ? ` "${arg}"` : ""}. This is the newest; add a word to pick another, e.g. /relist ${arg || "macbook"} 256gb.`);
-    // A test listing (dry run or mock) was never on eBay: relisting it with real listing on would
-    // quietly create a first real listing.
-    if (pick[0].attributes.simulatedListing && !config.DRY_RUN && deps.market.name !== "mock")
-      return ctx.reply("That one was only a test listing, so it isn't on eBay. Send its photos again to list it for real.");
-    bg(() => askRelist(pick[0]));
+    if (up.length > 1)
+      await ctx.reply(`${up.length} listed items match${arg ? ` "${arg}"` : ""}. This is the newest; add a word to pick another, e.g. /unlist ${arg || "macbook"} 256gb.`);
+    bg(() => askUnlist(up[0]));
   });
 
-  bot.callbackQuery(/^rl:([\w-]+):([12])$/, async (ctx) => {
+  bot.callbackQuery(/^ul:([\w-]+):([12])$/, async (ctx) => {
     const item = await owned(ctx, ctx.match[1]);
     if (!item) return;
     const pending = item.attributes.pending;
     const stage = Number(ctx.match[2]);
-    if (pending?.kind !== "relist" || pending.stage !== stage) return; // stale button
+    if (pending?.kind !== "unlist" || pending.stage !== stage) return; // stale button
     await ctx.editMessageReplyMarkup().catch(() => {});
-    bg(() => (stage === 1 ? confirmRelist(item.id) : doRelist(item.id)));
+    bg(() => (stage === 1 ? confirmUnlist(item.id) : doUnlist(item.id)));
   });
 
-  bot.callbackQuery(/^rx:([\w-]+)$/, async (ctx) => {
+  bot.callbackQuery(/^ux:([\w-]+)$/, async (ctx) => {
     const item = await owned(ctx, ctx.match[1]);
     if (!item) return;
     await ctx.editMessageReplyMarkup().catch(() => {});
-    bg(() => cancelRelist(item.id));
+    bg(() => cancelUnlist(item.id));
   });
 
   // /simulate_offer [amount] [itemId]

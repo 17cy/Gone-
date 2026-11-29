@@ -242,31 +242,32 @@ step("/reprice: options, typed amount and percentage");
   assert.equal(item.minPrice, 230);
 }
 
-step("/relist: two yeses, then a new listing at the current price");
+step("/unlist: two yeses, then it comes off eBay");
 {
-  const { askRelist, confirmRelist, cancelRelist, doRelist } = await import("../src/workflow/relist.js");
-  const oldId = item.listingId;
-  await askRelist(item);
-  await doRelist(item.id); // second yes before the first: ignored
-  assert.equal((await get(item.id)).listingId, oldId, "nothing before both yeses");
-  await cancelRelist(item.id);
+  const { askUnlist, confirmUnlist, cancelUnlist, doUnlist, canUnlist } = await import("../src/workflow/unlist.js");
+  assert.ok(canUnlist(item));
+  await askUnlist(item);
+  await doUnlist(item.id); // second yes before the first: ignored
+  assert.equal((await get(item.id)).state, "LIVE", "nothing before both yeses");
+  await cancelUnlist(item.id);
   assert.equal((await get(item.id)).attributes.pending ?? null, null);
-  await confirmRelist(item.id); // stale first yes after cancel: ignored
+  await confirmUnlist(item.id); // stale first yes after cancel: ignored
   assert.equal((await get(item.id)).attributes.pending ?? null, null);
+  assert.equal((await get(item.id)).state, "LIVE");
 
-  await askRelist(item);
-  await confirmRelist(item.id);
-  assert.deepEqual((await get(item.id)).attributes.pending, { kind: "relist", stage: 2 });
-  await new Promise((r) => setTimeout(r, 5)); // mock listing ids are time-based
-  await doRelist(item.id);
-  item = await get(item.id);
-  assert.equal(item.state, "LIVE");
-  assert.notEqual(item.listingId, oldId, "new listing");
-  assert.equal(item.currentPrice, 279);
-  assert.equal(item.attributes.repriceStep, 0);
-  assert.equal(item.attributes.pending ?? null, null);
-  const evs = (await store.listEvents(item.id)).map((e) => e.type);
-  assert.ok(evs.includes("ended") && evs.includes("relisted"));
+  // The full path on a second listed item, so the main item keeps going below.
+  const other = await store.createItem({ userId: item.userId, chatId: item.chatId, attributes: { draft: item.attributes.draft } });
+  let o = await store.updateItem(other.id, { state: "LIVE", listingId: "MOCK-UNLIST", nextCheckAt: new Date().toISOString(), attributes: { simulatedListing: true } });
+  await askUnlist(o);
+  await confirmUnlist(o.id);
+  assert.deepEqual((await get(o.id)).attributes.pending, { kind: "unlist", stage: 2 });
+  await doUnlist(o.id);
+  o = await get(o.id);
+  assert.equal(o.state, "ENDED");
+  assert.equal(o.nextCheckAt, null, "repricing stopped");
+  assert.equal(o.attributes.endedListingId, "MOCK-UNLIST");
+  assert.ok(!canUnlist(o), "can't unlist twice");
+  assert.ok((await store.listEvents(o.id)).some((e) => e.type === "ended"));
 }
 
 step("/fastforward 7");
