@@ -7,3 +7,6 @@ debug/
 .chrome-ebay-profile/
 *.db
 *.log
+pics/
+# Event brief: has an organiser's phone number, not for the public repo
+TES Startup Weekend - Extended Brief.pdf
