@@ -17,7 +17,9 @@ export const URLS = {
   revise: (site: string, itemId: string) => `https://www.${site}/lstng?mode=ReviseItem&itemId=${itemId}`,
   item: (site: string, itemId: string) => `https://www.${site}/itm/${itemId}`,
   /** eBay's "end my listing early" page for one item. */
-  endListing: (site: string, itemId: string) => `https://offer.${site}/ws/eBayISAPI.dll?EndingMyAuction&ItemId=${encodeURIComponent(itemId)}`,
+  // Listings are ended from My eBay > Active (each row has an "End listing" button). The old
+  // EndingMyAuction page now shows "We looked everywhere!".
+  activeListings: (site: string) => `https://www.${site}/mys/active`,
 };
 
 /** URL fragments that mean we got bounced to sign-in. */

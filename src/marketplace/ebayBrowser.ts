@@ -35,7 +35,7 @@ export class EbayBrowserClient implements MarketplaceClient {
     fs.mkdirSync(dir, { recursive: true });
     let n = 0;
     let page: Page | null = null;
-    const FULL = /^(review|error|confirmation|logged-out|missing-|revise)/;
+    const FULL = /^(review|error|confirmation|logged-out|missing-|revise|end)/;
     // Only the screenshots that matter (final check, errors, sign-out) unless step-by-step ones
     // are asked for: each one costs 100-300 ms.
     const everyStep = process.env.EBAY_STEP_SCREENSHOTS === "true";
@@ -748,41 +748,58 @@ export class EbayBrowserClient implements MarketplaceClient {
     if (listingId.startsWith("DRYRUN-") || listingId.startsWith("MOCK-")) return { simulated: true };
     return this.withPage("end", async (page, shot) => {
       const site = config.EBAY_SITE;
-      await page.goto(URLS.endListing(site, listingId), { waitUntil: "domcontentloaded" });
-      await pause();
-      await this.assertLoggedIn(page, shot);
-      // A reason is required. "An error in the listing" is the closest neutral option.
-      const reason = await this.find(
-        page,
-        [
-          (p) => p.getByRole("radio", { name: /error in the listing/i }),
-          (p) => p.getByLabel(/error in the listing/i),
-          (p) => p.getByText(/error in the listing/i).first(),
-        ],
-        8000,
-      );
-      if (reason) await reason.click().catch(() => {});
-      const endBtn = await this.need(
-        page,
-        [(p) => p.getByRole("button", { name: /^end (my )?listing( early)?$|^end item$/i }), (p) => p.locator("input[type='submit'][value*='End' i]")],
-        "the 'End listing' button",
-        shot,
-        8000,
-      );
+      const mark = `Item number: ${listingId}`;
+      const openActive = async () => {
+        await page.goto(URLS.activeListings(site), { waitUntil: "domcontentloaded" });
+        await this.assertLoggedIn(page, shot);
+        // The rows draw after the page loads; "Item number" text means they are there (or none are).
+        await page.getByText(/item number:|you don't have any|no active/i).first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
+      };
+      const isActive = async () => (await page.evaluate(() => document.body.innerText).catch(() => "")).includes(mark);
+
+      await openActive();
+      if (!(await isActive())) {
+        throw new MarketplaceError(`I can't find item ${listingId} in your active eBay listings. It may have ended or sold already. Check My eBay.`, await shot("missing-active-row"));
+      }
+      // The innermost block that holds both this item number and an "End listing" item is its row.
+      // "End listing" sits in the row's actions menu, hidden until the menu is opened.
+      const endBtnName = { name: /^end listing$/i };
+      const endText = /^\s*end listing\s*$/i;
+      const row = page
+        .locator("li, tr, div")
+        .filter({ hasText: mark })
+        .filter({ has: page.locator("button, [role='menuitem']", { hasText: endText }) })
+        .last();
+      const rowBtn = row.locator("button, [role='menuitem']", { hasText: endText }).first();
+      if (!(await rowBtn.count())) throw new MarketplaceError("Couldn't find 'End listing' for this item on My eBay (layout may have changed).", await shot("missing-end-button"));
+      if (!(await rowBtn.isVisible())) {
+        // The row's "More options" chevron opens it.
+        await row.locator("button[aria-label^='More options' i], .fake-menu-button__button, button[aria-expanded='false']").first().click();
+        await rowBtn.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      }
+      if (!(await rowBtn.isVisible())) throw new MarketplaceError("Couldn't open this item's actions menu on My eBay (layout may have changed).", await shot("missing-end-menu"));
+      await rowBtn.click();
+      // eBay asks "Are you sure you want to end this listing?" with Cancel / End listing.
+      const dialog = page.getByRole("dialog").filter({ hasText: /end this listing/i }).last();
+      const confirm = dialog.getByRole("button", endBtnName);
+      if (!(await confirm.waitFor({ state: "visible", timeout: 8000 }).then(() => true).catch(() => false))) {
+        throw new MarketplaceError("eBay didn't ask to confirm ending the listing (layout may have changed). Nothing was ended.", await shot("missing-end-confirm"));
+      }
       const before = await shot("end-review");
-      if (config.DRY_RUN) return { simulated: true, screenshotPath: before };
-      await endBtn.click();
-      await page.waitForLoadState("domcontentloaded");
+      if (config.DRY_RUN) {
+        await dialog.getByRole("button", { name: /^cancel$/i }).click().catch(() => {});
+        return { simulated: true, screenshotPath: before };
+      }
+      await confirm.click();
       await pause(1500, 2500);
 
-      // Check on the item page itself.
-      await page.goto(URLS.item(site, listingId), { waitUntil: "domcontentloaded" });
-      const ended = await page
-        .getByText(/this listing (has|was) ended|listing ended|ended by the seller|no longer available/i)
-        .first()
-        .waitFor({ state: "visible", timeout: 10_000 })
-        .then(() => true)
-        .catch(() => false);
+      // Ended means it is gone from the Active list.
+      let ended = false;
+      for (let i = 0; i < 3 && !ended; i++) {
+        await openActive();
+        ended = !(await isActive());
+        if (!ended) await page.waitForTimeout(2000);
+      }
       const after = await shot("ended");
       if (!ended) throw new MarketplaceError("I couldn't confirm the listing ended on eBay. Check it in My eBay.", after);
       return { simulated: false, screenshotPath: after };
