@@ -34,7 +34,7 @@ async function main() {
       { command: "status", description: "Check for specific item: /status (keyword)" },
       { command: "reprice", description: "To modify listing price: /reprice (keyword)" },
       { command: "unlist", description: "To unlist a live item: /unlist (keyword)" },
-      { command: "simulate_offer", description: "Demo: fake buyer offer, e.g. /simulate_offer 200" },
+      { command: "simulate_offer", description: "Run demo for mock buyer offer: /simulate_offer (amount)" },
     ])
     .catch((e) => console.warn("setMyCommands failed:", e.message));
   const timer = startScheduler();
