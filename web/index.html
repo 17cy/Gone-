@@ -124,6 +124,7 @@
   .qr-card p { color: var(--muted); font-size: 15.5px; margin-top: 8px; }
   #qr { width: 220px; height: 220px; margin: 20px auto 6px; display: grid; place-items: center; }
   #qr svg { width: 100%; height: 100%; }
+  #qr-link { font-weight: 600; }
   .wa-card { background: var(--ink); color: var(--paper); border-radius: var(--radius); padding: 28px; }
   .wa-card .chip { background: var(--tangerine); color: var(--ink); }
   .wa-card h3 { font-size: 26px; margin: 16px 0 10px; }
@@ -330,8 +331,8 @@
           <div class="qr-card">
             <h3>On a computer?</h3>
             <p>Point your phone's camera here to open Gone! in Telegram.</p>
-            <div id="qr" aria-label="QR code that opens Gone! in Telegram"></div>
-            <p id="qr-link"></p>
+            <a id="qr" data-telegram href="https://telegram.org/" aria-label="QR code that opens Gone! in Telegram"></a>
+            <p><a id="qr-link" data-telegram href="https://telegram.org/"></a></p>
           </div>
           <div class="wa-card">
             <span class="chip">Coming soon</span>
@@ -418,7 +419,7 @@
 <script>
   /* ===== Settings: fill these in ===== */
   // The bot's username from BotFather, without the @. Every "Start on Telegram" button and the QR code use it.
-  const TELEGRAM_BOT = "GetItGoneBot";
+  const TELEGRAM_BOT = "done_selling_bot";
   // Optional: a sign-up form for WhatsApp news (e.g. a Google Form or Tally link). Leave empty to hide the button.
   const WHATSAPP_WAITLIST_URL = "";
   /* =================================== */
