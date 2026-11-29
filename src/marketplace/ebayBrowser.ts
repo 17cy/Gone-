@@ -251,7 +251,22 @@ export class EbayBrowserClient implements MarketplaceClient {
       }
       await shot("specifics");
       // eBay refuses the listing with a required detail empty: stop with a clear message instead.
-      const missing = await this.emptyRequiredSpecifics(page);
+      let missing = await this.emptyRequiredSpecifics(page);
+      // Before giving up, look for each one in everything else we know ("Storage" -> "Storage Capacity").
+      if (missing.length) {
+        const known = [...draft.item_specifics, ...(input.knownFacts ?? [])];
+        let filledAny = false;
+        for (const name of missing) {
+          const value = knownValueFor(name, known);
+          if (!value) continue;
+          try {
+            if (await this.fillDropdownSpecific(page, name, value)) filledAny = true;
+          } catch (e) {
+            console.warn(`[ebay] couldn't fill "${name}" with "${value}": ${e instanceof Error ? e.message.split("\n")[0] : e}`);
+          }
+        }
+        if (filledAny) missing = await this.emptyRequiredSpecifics(page);
+      }
       if (missing.length) {
         console.log(`[ebay] required details still empty: ${missing.join(", ")}`);
         if (!config.DRY_RUN) {
@@ -813,6 +828,34 @@ export class EbayBrowserClient implements MarketplaceClient {
 }
 
 /** ["Colour"] -> "Colour"; ["Brand", "Colour"] -> "Brand and Colour"; three or more -> "A, B and C". */
+/**
+ * A value for one of eBay's required details from what we already know, matching close names
+ * ("Storage" for "Storage Capacity", "Color" for "Colour"). Sizes get eBay's spacing ("128 GB").
+ */
+export function knownValueFor(name: string, known: { name: string; value: string }[]): string | null {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\bcolor\b/g, "colour")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const words = (s: string) => new Set(norm(s).split(" ").filter((w) => w.length > 2));
+  const want = norm(name);
+  const wantWords = words(name);
+  const usable = known.filter((k) => k.value && !/^(unknown|not sure|n\/a)$/i.test(k.value.trim()));
+  const hit =
+    usable.find((k) => norm(k.name) === want) ??
+    // Every word of the shorter name appears in the longer one ("storage" / "storage capacity").
+    usable.find((k) => {
+      const have = words(k.name);
+      if (!have.size || !wantWords.size) return false;
+      const [small, big] = have.size <= wantWords.size ? [have, wantWords] : [wantWords, have];
+      return [...small].every((w) => big.has(w));
+    });
+  if (!hit) return null;
+  return hit.value.trim().replace(/(\d)\s*(TB|GB|MB)\b/gi, (_, d: string, u: string) => `${d} ${u.toUpperCase()}`);
+}
+
 function listWords(words: string[]): string {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }

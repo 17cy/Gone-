@@ -57,6 +57,11 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
       photoPaths: item.attributes.photoPaths ?? [],
       delivery: item.attributes.delivery ?? "post",
       postageCost: config.POSTAGE_COST,
+      knownFacts: [
+        ...(item.attributes.intake?.key_specs ?? []),
+        ...(item.brand ? [{ name: "Brand", value: item.brand }] : []),
+        ...(item.model ? [{ name: "Model", value: item.model }] : []),
+      ],
     });
     const now = new Date();
     item = await transition(

@@ -8,6 +8,9 @@ export interface PublishInput {
   delivery?: import("../types.js").Delivery;
   /** What the buyer pays for postage (Economy SDS Courier). */
   postageCost?: number;
+  /** Everything else known about the item (e.g. read from the photos), used for eBay's required details
+   *  when the draft's specifics don't cover them. */
+  knownFacts?: { name: string; value: string }[];
 }
 
 export interface PublishResult {
