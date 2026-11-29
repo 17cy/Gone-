@@ -67,7 +67,7 @@ export function previewText(item: Item): string {
     deliveryLine(item.attributes.delivery),
     `Category: ${d.category_suggestion.replace(/\.$/, "")}`,
     specifics ? `Specifics: ${specifics}` : "",
-    DIVIDER,
+    `${DIVIDER}DESCRIPTION\n`,
     d.description,
     DIVIDER,
     "Nothing is published until you tap Approve.",
