@@ -51,6 +51,9 @@ const EnvSchema = z.object({
   EBAY_SITE: optStr.transform((v) => v ?? "ebay.ie"),
   /** What the buyer pays for postage (Economy SDS Courier) on every listing that posts. */
   POSTAGE_COST: optStr.transform((v) => Number(v ?? 9)),
+  /** Item location on every listing (eBay doesn't keep it between listings). */
+  ITEM_CITY: optStr,
+  ITEM_POSTCODE: optStr,
   /** Keep the Chrome profile (eBay session cookies) local, never in a synced folder like OneDrive. */
   EBAY_PROFILE_DIR: optStr.transform((v) => v ?? path.join(process.env.LOCALAPPDATA ?? os.homedir(), "ebay-agent", "chrome-profile")),
   CDP_PORT: optStr.transform((v) => Number(v ?? 9222)),

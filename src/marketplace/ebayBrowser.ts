@@ -308,6 +308,16 @@ export class EbayBrowserClient implements MarketplaceClient {
       }
       await shot("delivery");
 
+      // 11b. Item location: eBay refuses to list without a town/postcode and doesn't keep it between listings.
+      if (config.ITEM_CITY || config.ITEM_POSTCODE) {
+        const located = await this.fillItemLocation(page, config.ITEM_CITY ?? "", config.ITEM_POSTCODE ?? "");
+        console.log(`[ebay] item location: ${located ? "set" : "NOT confirmed"}`);
+        if (!located && !config.DRY_RUN) {
+          const err = await shot("error-location");
+          throw new MarketplaceError("I couldn't set the item location on eBay, so I didn't list it.", err);
+        }
+      } else console.log("[ebay] item location: not configured (ITEM_CITY / ITEM_POSTCODE)");
+
       const photos = Math.min(input.photoPaths.length, 12);
       const upload = await this.waitForPhotos(page, photos, uploadStarted);
       const uploaded = upload === true;
@@ -343,8 +353,29 @@ export class EbayBrowserClient implements MarketplaceClient {
       await listIt.click();
       await page.waitForLoadState("domcontentloaded");
       await this.assertLoggedIn(page, shot);
-      const ok = await this.find(page, S.listedConfirmation, 30_000);
+      // Either the confirmation, or eBay's red "something is missing or invalid" box with the fields it wants.
+      let ok = null;
+      let refused: string | null = null;
+      const deadline = Date.now() + 30_000;
+      while (Date.now() < deadline && !ok && !refused) {
+        ok = await this.find(page, S.listedConfirmation, 0);
+        if (!ok)
+          refused = await page
+            .evaluate(() => {
+              const t = document.body.innerText;
+              const m = t.match(/(?:something is missing or invalid|please fix any issues)[^\n]*\n((?:[^\n]{1,60}\n){0,5})/i);
+              if (!m) return null;
+              // The fields eBay links to sit between the message and the form's "Complete your listing" heading.
+              const lines = m[1].split("\n").map((s) => s.trim()).filter(Boolean);
+              const end = lines.findIndex((s) => /^complete your listing$/i.test(s));
+              const fields = (end >= 0 ? lines.slice(0, end) : lines.slice(0, 3)).filter((s) => !/^[A-Z &]+$/.test(s));
+              return fields.length ? fields.join(", ") : "something on the form";
+            })
+            .catch(() => null);
+        if (!ok && !refused) await page.waitForTimeout(500);
+      }
       const done = await shot("confirmation");
+      if (refused) throw new MarketplaceError(`eBay refused the listing. It says this is missing or invalid: ${refused}. Nothing was listed.`, done);
       if (!ok) throw new MarketplaceError("eBay didn't show a confirmation. It may need extra info (check the screenshot).", done);
       const link = await this.find(page, S.listedItemLink, 3000);
       const href = (await link?.getAttribute("href")) ?? page.url();
@@ -548,6 +579,45 @@ export class EbayBrowserClient implements MarketplaceClient {
           .map((b) => (b.getAttribute("name") ?? "").replace(/^attributes\./, ""));
       })
       .catch(() => []);
+  }
+
+  /**
+   * "Delivery info" > Item location: City and Postcode from the settings, then Done. Checks the box
+   * shows the city afterwards (the summary card on the form doesn't display it).
+   */
+  private async fillItemLocation(page: Page, city: string, postcode: string): Promise<boolean> {
+    try {
+      const dialog = page.getByRole("dialog").filter({ hasText: /item location/i }).last();
+      const open = async () => {
+        const row = page.getByText(/^Item location$/).first();
+        await row.scrollIntoViewIfNeeded({ timeout: 5000 });
+        await row.click({ timeout: 5000 });
+        await dialog.waitFor({ state: "visible", timeout: 5000 });
+      };
+      await open();
+      const cityBox = dialog.getByLabel(/^city$/i).first();
+      if (!(await cityBox.isVisible().catch(() => false))) {
+        await dialog.getByText("Edit", { exact: true }).first().click({ timeout: 3000 });
+        await cityBox.waitFor({ state: "visible", timeout: 3000 });
+      }
+      if (city) await cityBox.fill(city);
+      if (postcode) await dialog.getByLabel(/^post\s?code$/i).first().fill(postcode);
+      await pause();
+      await dialog.getByRole("button", { name: /^done$/i }).click({ timeout: 3000 });
+      await pause(300, 450);
+
+      // Check: reopen and read the saved location.
+      await open();
+      const shown = await dialog.innerText().catch(() => "");
+      await dialog.getByRole("button", { name: /^done$/i }).click({ timeout: 3000 }).catch(() => page.keyboard.press("Escape"));
+      await pause();
+      const want = (city || postcode).toLowerCase();
+      return shown.toLowerCase().includes(want);
+    } catch (e) {
+      console.warn(`[ebay] item location: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
+      await page.keyboard.press("Escape").catch(() => {});
+      return false;
+    }
   }
 
   /** The form already shows the right condition (e.g. from the condition id in the URL). */
