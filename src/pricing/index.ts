@@ -136,6 +136,8 @@ export function isSameProduct(title: string, query: string, brand?: string | nul
 
 export async function priceItem(args: {
   store: Store;
+  /** Owner of the price cache entries (the item's user). */
+  userId: string;
   query: string;
   brand?: string | null;
   condition: string;
@@ -143,7 +145,7 @@ export async function priceItem(args: {
   minPrice: number;
 }): Promise<PricingResult> {
   const currency = currencyFor(config.EBAY_SITE);
-  const { comps: raw, source, note } = await getComps(args.store, args.query);
+  const { comps: raw, source, note } = await getComps(args.store, args.userId, args.query);
   const comps = raw.filter((c) => isSameProduct(c.title, args.query, args.brand));
   const converted = comps.map((c) => ({ ...c, price: Math.round(convert(c.price, c.currency, currency) * 100) / 100, currency }));
   const fx = comps.some((c) => c.currency !== currency) ? " Prices in other currencies converted at an approximate rate." : "";

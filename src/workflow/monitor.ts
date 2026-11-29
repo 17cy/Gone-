@@ -8,6 +8,7 @@ import type { Item, Strategy } from "../types.js";
 import { deps } from "./deps.js";
 import { fitTitle } from "./draft.js";
 import { transition } from "./machine.js";
+import { listingMarketFor } from "./market.js";
 
 const DAY = 86400_000;
 
@@ -78,7 +79,8 @@ export async function runDueChecks(): Promise<number> {
 }
 
 async function repriceStep(item: Item) {
-  const { store, ui, market } = deps;
+  const { store, ui } = deps;
+  const market = await listingMarketFor(item);
   const strategy = item.strategy ?? "balanced";
   const sched = SCHEDULE[strategy];
   const step = item.attributes.repriceStep ?? 0;

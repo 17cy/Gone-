@@ -8,7 +8,7 @@ import fs from "node:fs";
 process.env.LLM_MOCK = "true";
 process.env.MARKETPLACE_MODE = "mock";
 process.env.APIFY_TOKEN = "";
-process.env.SUPABASE_URL = "";
+process.env.OWNER_USER_ID = "42"; // the e2e seller is the owner; scripts/multiUser.ts covers other users
 
 const { LocalStore } = await import("../src/store/local.js");
 const { MockMarketplaceClient } = await import("../src/marketplace/mock.js");
@@ -29,9 +29,10 @@ const file = "./data/e2e-store.json";
 fs.rmSync(file, { force: true });
 const store = new LocalStore(file);
 
-// Seed sold comps for the query the workflow will build ("apple iphone 13 128gb").
+// Seed sold comps for the query the workflow will build ("apple iphone 13 128gb"). The cache is per user.
 const now = Date.now();
 await store.setPriceCache(
+  (await store.getOrCreateUser(42)).id,
   "apple iphone 13 128gb",
   "ebay.co.uk",
   [215, 230, 205, 245, 225, 219, 238, 210, 228, 222, 40].map((p, i) => ({
@@ -313,7 +314,7 @@ console.log(`\n${events.length} events: ${[...new Set(events.map((e) => e.type))
 // ---- No market data: seller types the price; large prices need a second send ----
 {
   console.log("\n== NO MARKET DATA ==");
-  await store.setPriceCache("apple iphone 13 128gb", "ebay.co.uk", []);
+  await store.setPriceCache((await store.getOrCreateUser(43)).id, "apple iphone 13 128gb", "ebay.co.uk", []);
   await startItem(1, 43, ["a"], "");
   const u = await store.getOrCreateUser(43);
   let it = (await store.listItems(u.id))[0];

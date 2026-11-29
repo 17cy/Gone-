@@ -49,7 +49,7 @@ for (const q of questions.slice(0, 3)) {
 
 const store = await getStore();
 const query = buildQuery(intake, answers);
-const pricing = await priceItem({ store, query, condition: intake.condition, strategy: values.strategy as Strategy, minPrice: Number(values.min) });
+const pricing = await priceItem({ store, userId: "cli", query, condition: intake.condition, strategy: values.strategy as Strategy, minPrice: Number(values.min) });
 console.log(`\n== PRICE ==\n${pricingSummary(pricing)}\n(${pricing.sourceNote})\n`);
 
 const fake = { attributes: { intake, questions, answers, sellerNote: values.note ?? null, pricing } } as unknown as Item;

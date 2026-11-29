@@ -4,6 +4,7 @@ import { HARD_CAP } from "../pricing/limits.js";
 import type { Item } from "../types.js";
 import { parsePrice } from "./clarify.js";
 import { deps } from "./deps.js";
+import { listingMarketFor } from "./market.js";
 
 /*
  * /reprice: the seller changes the price of a live listing by hand. Four quick options
@@ -68,7 +69,7 @@ export function needsConfirm(current: number, minPrice: number | null, n: number
  * afterwards asks for a new minimum. Returns an error message, or null.
  */
 export async function applyReprice(itemId: string, price: number, confirmed = false): Promise<string | null> {
-  const { store, ui, market } = deps;
+  const { store, ui } = deps;
   const item = (await store.getItem(itemId))!;
   if (item.state !== "LIVE") return "This item isn't listed any more, so its price can't be changed.";
   const current = item.currentPrice ?? item.startPrice ?? 0;
@@ -92,7 +93,7 @@ export async function applyReprice(itemId: string, price: number, confirmed = fa
 
   await store.updateItem(itemId, { attributes: { pending: null } });
   const progress = await ui.progress(item.chatId, `Changing the price to ${money(n)}...`);
-  const res = await market.revisePrice(item.listingId!, n);
+  const res = await (await listingMarketFor(item)).revisePrice(item.listingId!, n);
   const simulated = res.simulated || Boolean(item.attributes.simulatedListing);
   await store.updateItem(itemId, { currentPrice: n });
   await store.addEvent(itemId, "price_change", { from: current, to: n, reason: "Changed by you", manual: true, simulated });

@@ -10,13 +10,15 @@ import {
 import type { Item } from "../types.js";
 import { deps } from "./deps.js";
 import { transition } from "./machine.js";
+import { isOwnerItem } from "./market.js";
 import { firstCheckAt } from "./monitor.js";
 
 const inFlight = new Set<string>();
 
 /**
  * Only called from the "Approve & publish" callback of the owning user.
- * `useMock` is the user's explicit choice after a browser failure.
+ * `useMock` is the user's explicit choice after a browser failure. Only OWNER_USER_ID's items
+ * reach the real marketplace; everyone else publishes to the mock one (demo mode).
  */
 export async function approveAndPublish(snapshot: Item, opts: { useMock?: boolean } = {}) {
   if (inFlight.has(snapshot.id)) return; // double tap
@@ -42,12 +44,13 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
     return;
   }
 
-  const market: MarketplaceClient = opts.useMock ? getMockMarketplace() : deps.market;
+  const demo = !opts.useMock && !(await isOwnerItem(item)); // not the owner: always the mock marketplace
+  const market: MarketplaceClient = opts.useMock || demo ? getMockMarketplace() : deps.market;
   await store.addEvent(item.id, "approved", { marketplace: market.name, dryRun: config.DRY_RUN });
   item = await transition(item, "PUBLISHING");
   const progress = await ui.progress(
     item.chatId,
-    market.name === "mock" ? "Publishing to the mock marketplace..." : `Filling in the eBay form in Chrome${config.DRY_RUN ? " (dry run, I stop before listing)" : ""}...`,
+    demo ? "Publishing (demo mode)..." : market.name === "mock" ? "Publishing to the mock marketplace..." : `Filling in the eBay form in Chrome${config.DRY_RUN ? " (dry run, I stop before listing)" : ""}...`,
   );
 
   try {
@@ -91,7 +94,9 @@ async function publishOnce(itemId: string, opts: { useMock?: boolean }) {
       return;
     }
     const head = res.simulated
-      ? market.name === "mock"
+      ? demo
+        ? `Published in demo mode. This is a practice listing, nothing is on eBay.`
+        : market.name === "mock"
         ? `Published to the mock marketplace. This is simulated, not on eBay.`
         : `Dry run done. I filled the eBay form and stopped before listing. Nothing is on eBay.`
       : `Live on eBay: ${res.url}`;

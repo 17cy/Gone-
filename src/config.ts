@@ -26,7 +26,14 @@ const csv = z
 
 const EnvSchema = z.object({
   TELEGRAM_BOT_TOKEN: optStr,
-  ALLOWED_USER_IDS: csv.transform((ids) => ids.map(Number).filter((n) => Number.isFinite(n))),
+  /** The one Telegram user whose items go to real eBay. Everyone else publishes to the mock marketplace. */
+  OWNER_USER_ID: optStr.transform((v) => (v && /^\d+$/.test(v) ? Number(v) : undefined)),
+  /** If set, new users must open t.me/<bot>?start=<code> before they can use the bot. */
+  INVITE_CODE: optStr,
+  /** New items (photo batches) a user can start per calendar day. The owner has no cap. */
+  MAX_ITEMS_PER_USER_PER_DAY: optStr.transform((v) => (v && Number.isFinite(Number(v)) ? Number(v) : 3)),
+  /** true = the bot only replies "Gone! is paused right now." */
+  KILL_SWITCH: bool(false),
 
   ANTHROPIC_API_KEY: optStr,
   ANTHROPIC_MODEL: optStr.transform((v) => v ?? "claude-opus-5-5"),
@@ -41,10 +48,6 @@ const EnvSchema = z.object({
   /** Approximate FX used to convert comps into the listing currency. */
   GBP_EUR_RATE: optStr.transform((v) => Number(v ?? 1.17)),
   USD_EUR_RATE: optStr.transform((v) => Number(v ?? 0.92)),
-
-  SUPABASE_URL: optStr,
-  SUPABASE_SERVICE_KEY: optStr,
-  SUPABASE_BUCKET: optStr.transform((v) => v ?? "item-photos"),
 
   MARKETPLACE_MODE: z.enum(["mock", "browser"]).default("mock"),
   DRY_RUN: bool(true),
@@ -80,8 +83,9 @@ export const currencySymbol = (site: string) => ({ GBP: "Â£", USD: "$", EUR: "â‚
 export const money = (n: number | null | undefined, site = config.EBAY_SITE) =>
   n == null ? "?" : `${currencySymbol(site)}${n.toFixed(n % 1 === 0 ? 0 : 2)}`;
 
+export const isOwner = (telegramId: number | undefined) => config.OWNER_USER_ID != null && telegramId === config.OWNER_USER_ID;
+
 export const features = {
   llm: () => config.LLM_MOCK || Boolean(config.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
   apify: () => Boolean(config.APIFY_TOKEN && config.APIFY_SOLD_ACTOR_ID),
-  supabase: () => Boolean(config.SUPABASE_URL && config.SUPABASE_SERVICE_KEY),
 };

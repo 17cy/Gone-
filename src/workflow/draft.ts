@@ -7,6 +7,7 @@ import type { Item } from "../types.js";
 import { deliveryLine } from "./delivery.js";
 import { deps } from "./deps.js";
 import { transition } from "./machine.js";
+import { isOwnerItem } from "./market.js";
 import { confirmListPrice } from "./price.js";
 import { minFromPct } from "../pricing/limits.js";
 
@@ -52,7 +53,7 @@ export async function runDraft(itemId: string) {
   await sendPreview(item);
 }
 
-export function previewText(item: Item): string {
+export function previewText(item: Item, demo = false): string {
   const d = item.attributes.draft!;
   const specifics = d.item_specifics.map((s) => `${s.name}: ${s.value}`).join(" · ");
   const p = item.attributes.pricing;
@@ -70,7 +71,9 @@ export function previewText(item: Item): string {
     `${DIVIDER}DESCRIPTION\n`,
     d.description,
     DIVIDER,
-    "Nothing is published until you tap Approve.",
+    demo
+      ? "Ready to publish (demo mode). Approving puts it on a practice marketplace, not on eBay."
+      : "Nothing is published until you tap Approve.",
   ]
     .filter((l) => l !== null)
     .join("\n")
@@ -83,7 +86,8 @@ const DIVIDER = "\n──────────────\n";
 export async function sendPreview(item: Item) {
   const { ui, store } = deps;
   await ui.sendAlbum(item.chatId, item.attributes.photoPaths ?? []);
-  const msgId = await ui.send(item.chatId, previewText(item), approvalKb(item.id));
+  const demo = !(await isOwnerItem(item)); // only the owner's items go to real eBay
+  const msgId = await ui.send(item.chatId, previewText(item, demo), approvalKb(item.id));
   await store.updateItem(item.id, { attributes: { previewMessageId: msgId } });
 }
 

@@ -4,6 +4,7 @@ import { LoggedOutError, MarketplaceError } from "../marketplace/types.js";
 import type { Item } from "../types.js";
 import { deps } from "./deps.js";
 import { transition } from "./machine.js";
+import { listingMarketFor } from "./market.js";
 
 /*
  * /unlist: take a listing down on eBay, after two yeses. The item ends and repricing stops.
@@ -57,14 +58,14 @@ export async function doUnlist(itemId: string) {
 }
 
 async function unlistOnce(itemId: string) {
-  const { store, ui, market } = deps;
+  const { store, ui } = deps;
   let item = (await store.getItem(itemId))!;
   if (item.attributes.pending?.kind !== "unlist" || item.attributes.pending.stage !== 2) return;
   item = await store.updateItem(itemId, { attributes: { pending: null } });
   if (!canUnlist(item)) return ui.send(item.chatId, "It isn't listed any more.");
   const progress = await ui.progress(item.chatId, "Taking it off eBay...");
   try {
-    const res = await market.endListing(item.listingId!);
+    const res = await (await listingMarketFor(item)).endListing(item.listingId!);
     await store.addEvent(itemId, "ended", { listingId: item.listingId, simulated: res.simulated, reason: "unlist" });
     item = await store.updateItem(itemId, { nextCheckAt: null, attributes: { endedListingId: item.listingId! } });
     if (item.state === "LIVE") item = await transition(item, "ENDED", { nextCheckAt: null }, { reason: "unlist" });

@@ -23,7 +23,7 @@ export async function runPricing(itemId: string) {
   const progress = await ui.progress(item.chatId, `Checking recent sold listings for "${query}"...`);
 
   // Strategy and minimum are chosen after the seller sees the market, so price neutrally here.
-  const pricing = await priceItem({ store, query, brand: item.attributes.intake?.brand ?? item.brand, condition: item.condition ?? "good", strategy: "balanced", minPrice: 0 });
+  const pricing = await priceItem({ store, userId: item.userId, query, brand: item.attributes.intake?.brand ?? item.brand, condition: item.condition ?? "good", strategy: "balanced", minPrice: 0 });
   await store.addEvent(itemId, "comps", {
     query,
     source: pricing.source,

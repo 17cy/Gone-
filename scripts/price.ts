@@ -27,6 +27,7 @@ console.log(`Query "${query}" on ${config.PRICE_SITES.join(", ")} via ${config.A
 const t0 = Date.now();
 const p = await priceItem({
   store,
+  userId: "cli",
   query,
   condition: values.condition!,
   strategy: values.strategy as Strategy,

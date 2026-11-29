@@ -34,10 +34,10 @@ type SiteOutcome = { site: string; comps: Comp[]; from: "live" | "cache" | "none
  * within a shared 25 s budget; then the cache. A live run that times out keeps going in the
  * background and fills the cache for the next attempt.
  */
-export async function getComps(store: Store, rawQuery: string): Promise<CompsResult> {
+export async function getComps(store: Store, userId: string, rawQuery: string): Promise<CompsResult> {
   const query = normaliseQuery(rawQuery);
   const sites = config.PRICE_SITES;
-  const outcomes = await Promise.all(sites.map((site) => compsForSite(store, query, site)));
+  const outcomes = await Promise.all(sites.map((site) => compsForSite(store, userId, query, site)));
 
   const comps = outcomes.flatMap((o) => o.comps);
   const live = outcomes.filter((o) => o.from === "live").map((o) => o.site);
@@ -47,7 +47,7 @@ export async function getComps(store: Store, rawQuery: string): Promise<CompsRes
   return { comps, source, note };
 }
 
-async function compsForSite(store: Store, query: string, site: string): Promise<SiteOutcome> {
+async function compsForSite(store: Store, userId: string, query: string, site: string): Promise<SiteOutcome> {
   const deadline = Date.now() + LIVE_BUDGET_MS;
   const actors = [config.APIFY_SOLD_ACTOR_ID, config.APIFY_SOLD_ACTOR_ID_FALLBACK].filter(
     (a): a is string => Boolean(a) && supportsSite(a!, site),
@@ -63,7 +63,7 @@ async function compsForSite(store: Store, query: string, site: string): Promise<
         break;
       }
       try {
-        const comps = await runActor(client, store, actorId, query, site, waitSecs);
+        const comps = await runActor(client, store, userId, actorId, query, site, waitSecs);
         if (comps.length) return { site, comps, from: "live", detail: `${comps.length} live via ${actorId}` };
         errors.push(`${actorId}: 0 results`);
       } catch (e) {
@@ -75,7 +75,7 @@ async function compsForSite(store: Store, query: string, site: string): Promise<
   }
 
   console.warn(`[comps] ${site} "${query}" live failed: ${errors.join(" | ")}`);
-  const cached = await store.getPriceCache(query, site);
+  const cached = await store.getPriceCache(userId, query, site);
   if (cached && Array.isArray(cached.payload) && cached.payload.length) {
     const age = Math.round((Date.now() - Date.parse(cached.createdAt)) / 3600_000);
     return { site, comps: cached.payload as Comp[], from: "cache", detail: `${cached.payload.length} cached (${age}h old)` };
@@ -83,13 +83,13 @@ async function compsForSite(store: Store, query: string, site: string): Promise<
   return { site, comps: [], from: "none", detail: `no data (${errors[errors.length - 1] ?? "unknown"})` };
 }
 
-async function runActor(client: ApifyClient, store: Store, actorId: string, query: string, site: string, waitSecs: number) {
+async function runActor(client: ApifyClient, store: Store, userId: string, actorId: string, query: string, site: string, waitSecs: number) {
   const input = buildInput(actorId, query, site);
   const run = await client.actor(actorId).call(input, { waitSecs, log: null });
   const collect = async (datasetId: string) => {
     const { items } = await client.dataset(datasetId).listItems({ limit: 200 });
     const comps = items.map((i) => parseItem(i, site)).filter((c): c is Comp => c !== null);
-    if (comps.length) await store.setPriceCache(query, site, comps);
+    if (comps.length) await store.setPriceCache(userId, query, site, comps);
     return comps;
   };
 

@@ -1,5 +1,6 @@
+import https from "node:https";
 import { Bot, type Context } from "grammy";
-import { config, money } from "../config.js";
+import { config, isOwner, money } from "../config.js";
 import type { Delivery, Item, Strategy } from "../types.js";
 import { answerQuestion, askFreeAnswer, parsePrice } from "../workflow/clarify.js";
 import { setDelivery } from "../workflow/delivery.js";
@@ -41,10 +42,28 @@ async function pendingItem(telegramId: number): Promise<Item | null> {
   return waiting.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0] ?? null;
 }
 
+const PAUSED = "Gone! is paused right now.";
+
+/** The payload of "/start <payload>" (what t.me/<bot>?start=<payload> sends), or null. */
+export const startPayload = (text: string | undefined) => /^\/start(?:@\w+)?\s+(\S+)/.exec(text ?? "")?.[1] ?? null;
+
+/** Photo items this user started since local midnight. /demo items don't count: they cost nothing. */
+async function itemsStartedToday(telegramId: number) {
+  const user = await deps.store.getOrCreateUser(telegramId);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const items = await deps.store.listItems(user.id);
+  return items.filter((i) => !i.attributes.demoSeed && Date.parse(i.createdAt) >= midnight.getTime()).length;
+}
+
 const itemName = (i: Item) => i.attributes.draft?.title ?? i.attributes.intake?.product_name ?? "Untitled item";
 
 export function createBot() {
-  const bot = new Bot(config.TELEGRAM_BOT_TOKEN!);
+  // IPv4 only: on some networks api.telegram.org's IPv6 address hangs, and grammY's agent
+  // would wait on it forever (getMe never returns, so polling never starts).
+  const bot = new Bot(config.TELEGRAM_BOT_TOKEN!, {
+    client: { baseFetchConfig: { agent: new https.Agent({ keepAlive: true, family: 4 }), compress: true } },
+  });
 
   // Log every update's kind (never its content) to make delivery problems visible.
   bot.use(async (ctx, next) => {
@@ -53,17 +72,35 @@ export function createBot() {
       ? `callback ${ctx.callbackQuery.data?.split(":")[0]}`
       : m?.photo ? "photo" : m?.document ? `document ${m.document.mime_type}` : m?.text ? (m.text.startsWith("/") ? m.text.split(" ")[0] : "text") : Object.keys(ctx.update).filter((k) => k !== "update_id").join(",");
     const id = String(ctx.from?.id ?? "?");
-    console.log(`[update] …${id.slice(-4)} ${kind}${m?.media_group_id ? " (album)" : ""}${config.ALLOWED_USER_IDS.includes(ctx.from?.id ?? -1) ? "" : " NOT ALLOWED"}`);
+    console.log(`[update] …${id.slice(-4)} ${kind}${m?.media_group_id ? " (album)" : ""}`);
     return next();
   });
 
-  // Allowlist: unknown users only learn their own ID so the owner can add it.
+  // KILL_SWITCH: answer everything with one line and do nothing else.
+  bot.use(async (ctx, next) => {
+    if (!config.KILL_SWITCH) return next();
+    if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: PAUSED }).catch(() => {});
+    else if (ctx.message) await ctx.reply(PAUSED);
+  });
+
+  // Signup: a known user goes straight through. An unknown one gets a user record on their first
+  // message, or, when INVITE_CODE is set, only when they open t.me/<bot>?start=<code>.
   bot.use(async (ctx, next) => {
     const id = ctx.from?.id;
-    if (id && config.ALLOWED_USER_IDS.includes(id)) return next();
-    if (ctx.callbackQuery) await ctx.answerCallbackQuery({ text: "Not allowed" }).catch(() => {});
-    else if (ctx.message)
-      await ctx.reply(`This bot is private. Your Telegram user ID is ${id}. Add it to ALLOWED_USER_IDS to use it.`);
+    if (!id) return;
+    if (await deps.store.findUser(id)) return next();
+    if (ctx.callbackQuery) {
+      await ctx.answerCallbackQuery({ text: "Send /start first." }).catch(() => {});
+      return;
+    }
+    if (!ctx.message) return;
+    if (config.INVITE_CODE && startPayload(ctx.message.text) !== config.INVITE_CODE) {
+      await ctx.reply("Gone! is invite-only right now. Open it with the invite link you were given.");
+      return;
+    }
+    await deps.store.getOrCreateUser(id);
+    console.log(`[signup] new user …${String(id).slice(-4)}`);
+    return next();
   });
 
   bot.command("start", (ctx) =>
@@ -96,7 +133,14 @@ export function createBot() {
   // ---- Photos -> new item ----
   const batcher = new PhotoBatcher((chatId, userId, fileIds, note) => {
     console.log(`[photos] batch of ${fileIds.length} from …${String(userId).slice(-4)}`);
-    bg("intake", () => startItem(chatId, userId, fileIds, note));
+    bg("intake", async () => {
+      const cap = config.MAX_ITEMS_PER_USER_PER_DAY;
+      if (!isOwner(userId) && (await itemsStartedToday(userId)) >= cap) {
+        await deps.ui.send(chatId, `That's ${cap} new item${cap === 1 ? "" : "s"} today, the daily limit. Send these photos again tomorrow.`);
+        return;
+      }
+      await startItem(chatId, userId, fileIds, note);
+    });
   });
   bot.on(["message:photo", "message:document"], (ctx) => batcher.add(ctx));
 

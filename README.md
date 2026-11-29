@@ -24,17 +24,25 @@ Fill in `.env`:
 | Variable | Needed for | Notes |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | everything | Get it from @BotFather |
-| `ALLOWED_USER_IDS` | everything | Leave empty, send `/start`, and the bot replies with your ID. Paste it here. |
+| `OWNER_USER_ID` | real eBay | Your Telegram user ID (ask @userinfobot). Only this user's items go to `MARKETPLACE_MODE`; everyone else is in demo mode. Unset: nobody reaches real eBay. |
+| `INVITE_CODE` | signup | Optional. If set, new users must open `t.me/<your_bot>?start=<code>` once. Empty: anyone can join. |
+| `MAX_ITEMS_PER_USER_PER_DAY` | cost cap | Default 3. New photo items per user per calendar day (server time). `/demo` items don't count; the owner has no cap. |
+| `KILL_SWITCH` | cost cap | `true`: the bot replies "Gone! is paused right now." to everything. |
 | `ANTHROPIC_API_KEY` | intake, questions, draft, diagnosis | Model: `ANTHROPIC_MODEL` (default `claude-opus-5-5`) |
 | `APIFY_TOKEN` | live sold prices | Without it, pricing uses cached data or asks you for a price |
 | `APIFY_SOLD_ACTOR_ID`, `..._FALLBACK` | pricing | Defaults: `caffein.dev/ebay-sold-listings` (ebay.co.uk, no .ie) → `crawloop/ebay-sold-listings-scraper`. Input/output mapping is in `src/pricing/apifyAdapter.ts`. |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | persistence | Optional. Without them, state lives in `data/store.json`, which also survives restarts. |
 | `MARKETPLACE_MODE` | publishing | `mock` (default) or `browser` |
 | `DRY_RUN` | browser mode | `true` (default): fill the eBay form, stop before **List it**, and send a screenshot |
 | `EBAY_SITE` | listing | Default `ebay.ie` (EUR). Comps from ebay.co.uk are converted at `GBP_EUR_RATE`. |
 
-### Supabase (optional)
-Run `supabase/migrations/20261128000000_init.sql` in the Supabase SQL editor, or with `supabase db push`. It creates `users`, `items`, `events`, `price_cache` and a private `item-photos` bucket.
+### Users
+The bot is open to anyone. The first message from a new Telegram account creates a user record, unless `INVITE_CODE` is set; then the account is created only when the user opens `t.me/<your_bot>?start=<code>`. Share that link to invite people.
+
+Users, items, events and the sold-prices cache live in `data/store.json`, all keyed by the Telegram user, so nobody sees anyone else's items, conversation or prices. Every button checks that the person tapping owns the item.
+
+Publishing:
+- **Owner** (`OWNER_USER_ID`): items go to `MARKETPLACE_MODE`, so to real eBay in browser mode.
+- **Everyone else:** gets the same draft preview, ending in "Ready to publish (demo mode)". **Approve and publish** puts the item on the mock marketplace. Repricing, `/unlist` and the scheduler then stay on the mock for that item. Nothing of theirs reaches your eBay account.
 
 ### eBay browser mode
 1. Run `pnpm chrome`. It starts a **separate** Chrome profile with remote debugging on `CDP_PORT` and opens eBay. The profile lives in `EBAY_PROFILE_DIR`, by default `%LOCALAPPDATA%\ebay-agent\chrome-profile`. Keep it outside OneDrive, because it holds your eBay session.
@@ -56,6 +64,7 @@ pnpm start
 | Command | What it checks | Needs |
 |---|---|---|
 | `pnpm e2e:mock` | The whole workflow offline: intake → … → publish → offer → 3× fast-forward | nothing |
+| `pnpm test:multiuser` | Several Telegram accounts against the real bot handlers (Telegram faked): signup, isolation, invite code, daily cap, kill switch, owner-only eBay | nothing |
 | `pnpm selftest` | Price math: outliers, condition filter, strategies, floor clamp | nothing |
 | `pnpm price "iphone 13 128gb" --min 200 --strategy quick` | Apify actors → fallback → cache → price | `APIFY_TOKEN` |
 | `pnpm draft:sample a.jpg b.jpg --min 150` | Real Claude intake, questions, pricing and draft, without Telegram | `ANTHROPIC_API_KEY` |
@@ -97,16 +106,15 @@ src/workflow/     state machine + one file per step: intake, clarify, price, dra
 src/llm/          Anthropic client (structured output + zod, one retry, refusal fallbacks), prompts, schemas, mock
 src/pricing/      Apify adapter, comps fetch with fallback/cache, price math
 src/marketplace/  MarketplaceClient interface, mock, eBay browser client, selectors
-src/store/        Store interface; Supabase and local JSON implementations
-supabase/         SQL migration
-scripts/          price, draft:sample, browser:dryrun, chrome, selftest, e2e:mock
+src/store/        Store interface and the local JSON implementation (data/store.json)
+scripts/          price, draft:sample, browser:dryrun, chrome, selftest, e2e:mock, multiUser
 ```
 
 Adding the official eBay API later means one more `MarketplaceClient` implementation and a new `MARKETPLACE_MODE` value.
 
 ## Safety rules built in
 
-- Nothing is published without the **Approve & publish** tap from the user who owns the item (checked on every callback).
+- Nothing is published without the **Approve & publish** tap from the user who owns the item (checked on every callback). Only `OWNER_USER_ID`'s items can reach real eBay.
 - Prices never go below the minimum: on edits, on publish, on repricing and on offers.
 - Typed prices are parsed strictly ("1Mio" or "2k" are rejected), capped at 2x the upper sold quartile when there is market data, and must be sent twice to confirm above €1,500 when there is none.
 - No login, captcha or 2FA automation, and no stealth plugins. One tab, human pacing, a screenshot at every step.

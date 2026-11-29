@@ -13,7 +13,7 @@ interface Batch {
 }
 
 /**
- * Collects photos per chat. A media group (album) or several single photos sent within
+ * Collects photos per user. A media group (album) or several single photos sent within
  * 3 seconds become one batch. `onBatch` fires once per batch.
  */
 export class PhotoBatcher {
@@ -37,16 +37,16 @@ export class PhotoBatcher {
 
     const chatId = msg.chat.id;
     const userId = ctx.from.id;
-    const existing = this.batches.get(chatId);
+    const existing = this.batches.get(userId);
     if (existing) clearTimeout(existing.timer);
     const fileIds = existing?.fileIds ?? [];
     if (fileIds.length < MAX_PHOTOS) fileIds.push(fileId);
     const note = msg.caption ?? existing?.note;
     const timer = setTimeout(() => {
-      this.batches.delete(chatId);
+      this.batches.delete(userId);
       this.onBatch(chatId, userId, fileIds, note);
     }, DEBOUNCE_MS);
-    this.batches.set(chatId, { fileIds, note, timer });
+    this.batches.set(userId, { fileIds, note, timer });
   }
 }
 

@@ -15,6 +15,7 @@ const now = Date.now();
 const prices = [210, 225, 199, 240, 230, 215, 205, 260, 222, 218, 35, 999];
 for (const site of ["ebay.co.uk"]) {
   await store.setPriceCache(
+    "selftest",
     "iphone 13 128gb",
     site,
     prices.map((p, i) => ({
@@ -30,7 +31,7 @@ for (const site of ["ebay.co.uk"]) {
 }
 
 for (const strategy of ["quick", "balanced", "max"] as const) {
-  const p = await priceItem({ store, query: "iPhone 13 128GB", condition: "good", strategy, minPrice: 200 });
+  const p = await priceItem({ store, userId: "selftest", query: "iPhone 13 128GB", condition: "good", strategy, minPrice: 200 });
   console.log(strategy, { p25: p.p25, median: p.median, p75: p.p75, start: p.startPrice, outliers: p.outliersDropped, condFilter: p.conditionFiltered, last30: p.soldLast30Days });
   assert.equal(p.source, "cache");
   assert.ok(!p.compsUsed.some((c) => c.title.endsWith("#10") || c.title.endsWith("#11")), "35 and 999 are dropped as outliers");
@@ -39,7 +40,7 @@ for (const strategy of ["quick", "balanced", "max"] as const) {
   if (strategy === "balanced") console.log(pricingSummary(p));
 }
 
-const high = await priceItem({ store, query: "iPhone 13 128GB", condition: "good", strategy: "quick", minPrice: 400 });
+const high = await priceItem({ store, userId: "selftest", query: "iPhone 13 128GB", condition: "good", strategy: "quick", minPrice: 400 });
 assert.equal(high.startPrice, 400);
 assert.ok(high.clampedToMin);
 

@@ -13,7 +13,7 @@ interface Data {
 
 /**
  * In-memory store, snapshotted to ./data/store.json after every write so a restart
- * doesn't lose items. Used when SUPABASE_URL is not set.
+ * doesn't lose users or items. Users, items, events and the price cache all live here.
  */
 export class LocalStore implements Store {
   readonly kind = "local" as const;
@@ -46,6 +46,16 @@ export class LocalStore implements Store {
     }
     fs.writeFileSync(this.file, json);
     fs.rmSync(tmp, { force: true });
+  }
+
+  async findUser(telegramId: number) {
+    const u = this.data.users.find((x) => x.telegramId === telegramId);
+    return u ? structuredClone(u) : null;
+  }
+
+  async getUserById(id: string) {
+    const u = this.data.users.find((x) => x.id === id);
+    return u ? structuredClone(u) : null;
   }
 
   async getOrCreateUser(telegramId: number): Promise<User> {
@@ -133,12 +143,12 @@ export class LocalStore implements Store {
     return this.data.events.filter((e) => e.itemId === itemId).map((e) => structuredClone(e));
   }
 
-  async getPriceCache(query: string, site: string) {
-    return this.data.priceCache[`${site}|${query}`] ?? null;
+  async getPriceCache(userId: string, query: string, site: string) {
+    return this.data.priceCache[`${userId}|${site}|${query}`] ?? null;
   }
 
-  async setPriceCache(query: string, site: string, payload: unknown) {
-    this.data.priceCache[`${site}|${query}`] = { payload, createdAt: new Date().toISOString() };
+  async setPriceCache(userId: string, query: string, site: string, payload: unknown) {
+    this.data.priceCache[`${userId}|${site}|${query}`] = { payload, createdAt: new Date().toISOString() };
     this.save();
   }
 

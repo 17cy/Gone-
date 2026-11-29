@@ -8,9 +8,12 @@ export interface PriceCacheEntry {
   createdAt: string;
 }
 
-/** One interface, two implementations: Supabase (Postgres + Storage) and a local JSON-file store. */
+/** Storage for every user's data. Everything is keyed by the owning user, so users never see each other's data. */
 export interface Store {
-  readonly kind: "supabase" | "local";
+  readonly kind: "local";
+  /** Looks a user up without creating one (the signup gate uses this). */
+  findUser(telegramId: number): Promise<User | null>;
+  getUserById(id: string): Promise<User | null>;
   getOrCreateUser(telegramId: number): Promise<User>;
   updateUser(id: string, patch: Partial<Pick<User, "defaultStrategy">>): Promise<void>;
 
@@ -27,9 +30,10 @@ export interface Store {
   addEvent(itemId: string, type: string, payload?: Record<string, unknown>): Promise<void>;
   listEvents(itemId: string): Promise<ItemEvent[]>;
 
-  getPriceCache(query: string, site: string): Promise<PriceCacheEntry | null>;
-  setPriceCache(query: string, site: string, payload: unknown): Promise<void>;
+  /** Sold-listing results, cached per user. */
+  getPriceCache(userId: string, query: string, site: string): Promise<PriceCacheEntry | null>;
+  setPriceCache(userId: string, query: string, site: string, payload: unknown): Promise<void>;
 
-  /** Stores a photo; returns a URL (Supabase) or null (local only). */
+  /** Stores a photo; returns a URL, or null when photos only live on local disk. */
   uploadPhoto(itemId: string, index: number, data: Buffer): Promise<string | null>;
 }

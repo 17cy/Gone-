@@ -1,3 +1,4 @@
+import "./systemCa.js";
 import { config, features } from "./config.js";
 import { createBot } from "./bot/bot.js";
 import { getStore } from "./store/index.js";
@@ -20,7 +21,10 @@ async function main() {
       `dry_run=${config.DRY_RUN}`,
       `claude=${features.llm() ? config.ANTHROPIC_MODEL : "OFF (no ANTHROPIC_API_KEY)"}`,
       `apify=${features.apify() ? "on" : "OFF (cache only)"}`,
-      `allowed_users=${config.ALLOWED_USER_IDS.length}`,
+      `owner=${config.OWNER_USER_ID ? "set" : "UNSET (everyone publishes in demo mode)"}`,
+      `invite=${config.INVITE_CODE ? "required" : "open"}`,
+      `cap=${config.MAX_ITEMS_PER_USER_PER_DAY}/user/day`,
+      `kill_switch=${config.KILL_SWITCH ? "ON" : "off"}`,
     ].join("  "),
   );
   const bot = createBot();
