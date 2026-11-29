@@ -14,7 +14,8 @@ export const URLS = {
   addItem: (site: string, categoryId: string, title: string, conditionId?: string) =>
     `https://www.${site}/lstng?mode=AddItem&categoryId=${encodeURIComponent(categoryId)}&title=${encodeURIComponent(title)}` +
     (conditionId ? `&condition=${encodeURIComponent(conditionId)}` : ""),
-  revise: (site: string, itemId: string) => `https://www.${site}/lstng?mode=ReviseItem&itemId=${itemId}`,
+  // The same link My eBay > Active uses for "Revise" (the old /lstng?mode=ReviseItem link lands on a sales page).
+  revise: (site: string, itemId: string) => `https://www.${site}/sl/list?mode=ReviseItem&itemId=${itemId}`,
   item: (site: string, itemId: string) => `https://www.${site}/itm/${itemId}`,
   /** eBay's "end my listing early" page for one item. */
   // Listings are ended from My eBay > Active (each row has an "End listing" button). The old
