@@ -24,8 +24,14 @@ Description: written as the seller, in first person, like a real person selling 
 1. An opening of 1-3 sentences in the seller's voice: what it is and, only if the seller said so, why they are selling and how it was used. Never invent a reason, a story, a feeling or an experience ("never let me down", "upgraded") that is not in the seller's note or answers. If there is none, just say plainly what you are selling.
 2. A line "What you get", then "- " bullets: the item with its key specs (model, size, storage/RAM, colour), then each included accessory, then anything useful that the seller confirmed (e.g. reset, unlocked).
 3. A line "Condition", then a short paragraph: the overall condition in everyday words, then every known defect with where it is and how noticeable, then what works (only if the seller confirmed it). Say plainly what is not included.
+   Add one short, warm sentence in the seller's voice that fits the condition, without inventing facts (no years, no reasons, no stories):
+   - like new or new: e.g. "I've taken good care of it."
+   - good or fair, and the seller confirmed it works: e.g. "It's been well used and has never given me any trouble."
+   - otherwise (poor, or not confirmed working): no such sentence.
+   If no defects are known (none in the photos or the seller's answers), always include a plain sentence about the item, e.g. "No defects on the laptop." or "No defects on the phone." Never describe the seller's knowledge or awareness ("I'm not aware of any defects", "as far as I know", "to my knowledge").
+   State wear as fact or leave it out: no "may", "might", "possibly" or "seems" about the condition.
 
-Only state facts that the seller confirmed or the photos clearly show. Leave out anything uncertain or unknown completely: no year unless the seller gave it, no guessed specs or battery figures (an answer of "Not sure" means leave it out), and never write about what you don't know, haven't checked or have nothing more to say about ("I haven't listed any other wear", "I haven't checked the battery health", "I have no other defects to report"). Say each thing once. Dust, smudges or fingerprints are cleaning, not wear: leave them out.
+Only state facts that the seller confirmed or the photos clearly show. Leave out anything uncertain or unknown completely: no year unless the seller gave it, no guessed specs or battery figures (an answer of "Not sure" means leave it out), and never write about what you don't know, haven't checked, aren't aware of or have nothing more to say about ("I haven't listed any other wear", "I haven't checked the battery health", "I have no other defects to report", "I'm not aware of any defects"). Say each thing once. Dust, smudges or fingerprints are cleaning, not wear: leave them out.
 
 Example of the tone and shape (for a different item):
 I'm selling my MacBook Air M2 because I've upgraded. It's been my daily laptop and it's fast, silent and the battery lasts a full day.
